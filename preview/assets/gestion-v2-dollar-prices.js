@@ -101,8 +101,9 @@
     try { return Number(JSON.parse(localStorage.getItem("e30_blue_quote") || "{}").venta) || 0; } catch (_) { return 0; }
   }
   function formatUSD(value) { return "US$ " + new Intl.NumberFormat("es-AR", { minimumFractionDigits:2, maximumFractionDigits:2 }).format(Number(value) || 0); }
-  function formatPriceDisplay(price) { const ars=money(getPriceArs(price)), usd=formatUSD(price?.precio_usd); return data.settings.currencyMode === "ARS" ? {main:ars,secondary:usd} : {main:usd,secondary:ars}; }
-  function getPriceArs(price) { const usd=Number(price?.precio_usd); const rate=getBlueRate(); return Number.isFinite(usd)&&usd>=0&&rate>0?Math.round(usd*rate):(Number(price?.precio)||0); }
+  function getPriceUsd(price) { const raw=price?.precio_usd; if(raw!==null&&raw!==undefined&&raw!==""&&Number.isFinite(Number(raw))&&Number(raw)>=0) return Number(raw); const rate=getBlueRate(); return rate>0?(Number(price?.precio)||0)/rate:0; }
+  function formatPriceDisplay(price) { const ars=money(getPriceArs(price)), usd=formatUSD(getPriceUsd(price)); return data.settings.currencyMode === "ARS" ? {main:ars,secondary:usd} : {main:usd,secondary:ars}; }
+  function getPriceArs(price) { const raw=price?.precio_usd; const rate=getBlueRate(); return raw!==null&&raw!==undefined&&raw!==""&&Number.isFinite(Number(raw))&&rate>0?Math.round(Number(raw)*rate):(Number(price?.precio)||0); }
   function renderBlueQuote(quote, stale = false) {
     if (!quote || !Number(quote.compra) || !Number(quote.venta)) return;
     $("#home-blue-sell").textContent = formatBlue(quote.venta);
@@ -1019,7 +1020,7 @@
       else if (target.dataset.costs) { const order=data.orders.find(x=>String(x.id)===target.dataset.costs)||data.currentOrder; if(order)openCostsForm(order); }
       else if (target.dataset.addPhoto) addOrderPhoto(target.dataset.addPhoto);
       else if (target.dataset.editPrice) openPriceForm(data.prices.find((row) => String(row.id) === target.dataset.editPrice));
-      else if (target.dataset.copyPrice) { const price=data.prices.find((row)=>String(row.id)===target.dataset.copyPrice); if(price){const value=`${price.marca||""} ${price.modelo} · ${price.servicio}: ${money(getPriceArs(price)) + " (" + formatUSD(price.precio_usd) + ")"}`.trim(); if(navigator.clipboard?.writeText){navigator.clipboard.writeText(value).then(()=>notice("Precio copiado."),()=>notice("No se pudo copiar el precio.",true));}else{notice("Tu navegador no permite copiar desde esta página.",true);}} }
+      else if (target.dataset.copyPrice) { const price=data.prices.find((row)=>String(row.id)===target.dataset.copyPrice); if(price){const value=`${price.marca||""} ${price.modelo} · ${price.servicio}: ${money(getPriceArs(price)) + " (" + formatUSD(getPriceUsd(price)) + ")"}`.trim(); if(navigator.clipboard?.writeText){navigator.clipboard.writeText(value).then(()=>notice("Precio copiado."),()=>notice("No se pudo copiar el precio.",true));}else{notice("Tu navegador no permite copiar desde esta página.",true);}} }
       else if (target.dataset.togglePrice) togglePrice(target.dataset.togglePrice, target.dataset.active === "true");
       else if(target.dataset.stockMove)openStockMove(target.dataset.stockMove);
       else if(target.dataset.stockEdit)openStockForm(data.stockItems.find(x=>String(x.id)===target.dataset.stockEdit));

@@ -179,12 +179,12 @@
   function renderDashboard() {
     if (!$("#home-orders-list")) return;
     const today = new Date(); today.setHours(0,0,0,0);
-    const income = data.cash.filter(x => x.tipo === "Ingreso" && new Date(x.creado) >= today).reduce((sum,x) => sum + Number(x.importe || 0),0);
-    const active = data.orders.filter(x => !["Entregado","No reparable","Cancelado"].includes(x.estado));
+    const income = data.cash.filter(x => x.sucursal === "i30" && x.tipo === "Ingreso" && new Date(x.creado) >= today).reduce((sum,x) => sum + Number(x.importe || 0),0);
+    const active = data.orders.filter(x => x.negocio === "i30" && !["Entregado","No reparable","Cancelado"].includes(x.estado));
     $("#home-income").textContent = money(income);
     $("#home-active").textContent = active.length;
     $("#home-ready").textContent = active.filter(x => x.estado === "Listo").length;
-    const recent = [...active].sort((a,b) => new Date(b.creada || 0) - new Date(a.creada || 0)).slice(0,8);
+    const recent = [...active].filter(order => order.negocio === "i30").sort((a,b) => new Date(b.creada || 0) - new Date(a.creada || 0)).slice(0,8);
     $("#home-orders-list").innerHTML = recent.map(order => {
       const client = order.clientes?.nombre || order.cliente || order.gremio || "Cliente sin nombre";
       const phone = formatPhone(order.telefono || order.clientes?.telefono || "");
@@ -202,10 +202,10 @@
     }).join("") || '<div class="empty-state">No hay órdenes activas. Cuando ingreses un equipo, aparecerá acá.</div>';
   }
   function renderStats() {
-    const active = data.orders.filter((order) => !["Entregado", "No reparable", "Cancelado"].includes(order.estado));
+    const active = data.orders.filter((order) => order.negocio === "i30" && !["Entregado", "No reparable", "Cancelado"].includes(order.estado));
     $("#stat-active").textContent = active.length;
     $("#stat-ready").textContent = active.filter((order) => order.estado === "Listo").length;
-    $("#stat-balance").textContent = formatOrderSums(data.orders.filter(order => !["Cancelado", "No reparable"].includes(order.estado)), order => Rules.balance(order));
+    $("#stat-balance").textContent = formatOrderSums(data.orders.filter(order => order.negocio === "i30" && !["Cancelado", "No reparable"].includes(order.estado)), order => Rules.balance(order));
   }
   function formatPhone(value) {
     const digits = String(value || "").replace(/\D/g, "");
@@ -217,7 +217,7 @@
     return digits;
   }
   function renderOrders(rows = data.orders, target = "#orders-list") {
-    const branch = $("#branch-filter")?.value || "";
+    const branch = $("#branch-filter")?.value || "i30";
     const state = $("#state-filter")?.value || "";
     const filtered = rows.filter((order) => (!branch || order.negocio === branch) && (!state || order.estado === state));
     $("#order-count").textContent = `${filtered.length} ${filtered.length === 1 ? "orden" : "órdenes"}`;
@@ -310,16 +310,16 @@
     $("#modal-form").dataset.action = "save-client"; $("#modal-form").dataset.id = client?.id || "";
   }
   function getE30Settings(){try{return JSON.parse(localStorage.getItem("gestion30_settings")||localStorage.getItem("e30_settings")||"{}")}catch(e){return {}}}
-  function applySettingsToForm(){const s=data.settings;for(const [id,key] of [["cfg-e30-name","e30Name"],["cfg-i30-name","i30Name"],["cfg-e30-address","e30Address"],["cfg-i30-address","i30Address"],["cfg-e30-phone","e30Phone"],["cfg-i30-phone","i30Phone"],["cfg-e30-social","e30Social"],["cfg-i30-social","i30Social"],["cfg-warranty-days","warrantyDays"],["cfg-warranty-terms","warrantyTerms"],["cfg-currency-mode","currencyMode"],["cfg-rate-source","rateSource"],["cfg-manual-rate","manualRate"],["cfg-theme","theme"]])if(s[key]!=null)$("#"+id).value=s[key];$("#cfg-rate-source").value=s.rateSource||"blue";$("#cfg-currency-mode").value=s.currencyMode||"USD";$("#cfg-theme").value=s.theme||"light";const brandColor=s.primaryColor||"#7654c8";document.documentElement.style.setProperty("--blue",brandColor);document.querySelectorAll("[data-theme-color]").forEach(b=>{const active=b.dataset.themeColor===brandColor;b.classList.toggle("active",active);b.setAttribute("aria-pressed",String(active))});$("#cfg-manual-rate-wrap").hidden=$("#cfg-rate-source").value!=="manual";}
+  function applySettingsToForm(){const s=data.settings;for(const [id,key] of [["cfg-i30-name","i30Name"],["cfg-i30-address","i30Address"],["cfg-i30-phone","i30Phone"],["cfg-i30-social","i30Social"],["cfg-warranty-days","warrantyDays"],["cfg-warranty-terms","warrantyTerms"],["cfg-currency-mode","currencyMode"],["cfg-rate-source","rateSource"],["cfg-manual-rate","manualRate"],["cfg-theme","theme"]])if(s[key]!=null)$("#"+id).value=s[key];$("#cfg-rate-source").value=s.rateSource||"blue";$("#cfg-currency-mode").value=s.currencyMode||"USD";$("#cfg-theme").value=s.theme||"light";const brandColor=s.primaryColor||"#7654c8";document.documentElement.style.setProperty("--blue",brandColor);document.querySelectorAll("[data-theme-color]").forEach(b=>{const active=b.dataset.themeColor===brandColor;b.classList.toggle("active",active);b.setAttribute("aria-pressed",String(active))});$("#cfg-manual-rate-wrap").hidden=$("#cfg-rate-source").value!=="manual";}
   function applyTheme(){const dark=data.settings.theme==="dark";document.body.classList.toggle("theme-dark",dark);$("#theme-toggle").textContent=dark?"☀ Activar modo claro":"☾ Activar modo noche";}
   async function loadCloudSettings(){const {data:sessionData}=await sb.auth.getSession();const user=sessionData?.session?.user;if(!user)return;const {data:row,error}=await sb.from("business_settings").select("settings").eq("owner_id",user.id).maybeSingle();if(error){notice("No se pudieron sincronizar preferencias: "+error.message,true);return;}if(row?.settings){data.settings=row.settings;}else{data.settings={...getE30Settings(),currencyMode:"USD",rateSource:"blue",theme:"light"};const {error:seedError}=await sb.from("business_settings").upsert({owner_id:user.id,settings:data.settings,updated_at:new Date().toISOString()},{onConflict:"owner_id"});if(seedError){notice("No se pudieron migrar las preferencias de este dispositivo: "+seedError.message,true);return;}}localStorage.setItem("gestion30_settings",JSON.stringify(data.settings));applySettingsToForm();applyTheme();renderPrices($("#price-search")?.value||"");renderHomePriceSearch($("#home-price-search")?.value||"");}
-  async function saveE30Settings(){const s={e30Name:$("#cfg-e30-name").value,i30Name:$("#cfg-i30-name").value,e30Address:$("#cfg-e30-address").value,i30Address:$("#cfg-i30-address").value,e30Phone:$("#cfg-e30-phone").value,i30Phone:$("#cfg-i30-phone").value,e30Social:$("#cfg-e30-social").value,i30Social:$("#cfg-i30-social").value,warrantyDays:Number($("#cfg-warranty-days").value||30),warrantyTerms:$("#cfg-warranty-terms").value,currencyMode:$("#cfg-currency-mode").value,rateSource:$("#cfg-rate-source").value,manualRate:Number($("#cfg-manual-rate").value||0),theme:$("#cfg-theme").value,primaryColor:document.documentElement.style.getPropertyValue("--blue").trim()||"#7654c8"};if(s.rateSource==="manual"&&s.manualRate<=0)return notice("Ingresá una cotización manual mayor a cero.",true);const {data:sessionData}=await sb.auth.getSession();const user=sessionData?.session?.user;if(!user)return notice("Iniciá sesión para guardar la configuración.",true);const {error}=await sb.from("business_settings").upsert({owner_id:user.id,settings:s,updated_at:new Date().toISOString()},{onConflict:"owner_id"});if(error)return notice("No se pudo guardar en la nube: "+error.message,true);data.settings=s;localStorage.setItem("gestion30_settings",JSON.stringify(s));applySettingsToForm();applyTheme();renderPrices($("#price-search")?.value||"");renderHomePriceSearch($("#home-price-search")?.value||"");notice("Configuración guardada y sincronizada en la nube.");}
+  async function saveE30Settings(){const s={i30Name:$("#cfg-i30-name").value,i30Address:$("#cfg-i30-address").value,i30Phone:$("#cfg-i30-phone").value,i30Social:$("#cfg-i30-social").value,warrantyDays:Number($("#cfg-warranty-days").value||30),warrantyTerms:$("#cfg-warranty-terms").value,currencyMode:$("#cfg-currency-mode").value,rateSource:$("#cfg-rate-source").value,manualRate:Number($("#cfg-manual-rate").value||0),theme:$("#cfg-theme").value,primaryColor:document.documentElement.style.getPropertyValue("--blue").trim()||"#7654c8"};if(s.rateSource==="manual"&&s.manualRate<=0)return notice("Ingresá una cotización manual mayor a cero.",true);const {data:sessionData}=await sb.auth.getSession();const user=sessionData?.session?.user;if(!user)return notice("Iniciá sesión para guardar la configuración.",true);const {error}=await sb.from("business_settings").upsert({owner_id:user.id,settings:s,updated_at:new Date().toISOString()},{onConflict:"owner_id"});if(error)return notice("No se pudo guardar en la nube: "+error.message,true);data.settings=s;localStorage.setItem("gestion30_settings",JSON.stringify(s));applySettingsToForm();applyTheme();renderPrices($("#price-search")?.value||"");renderHomePriceSearch($("#home-price-search")?.value||"");notice("Configuración guardada y sincronizada en la nube.");}
   function openOrderForm(order = null) {
     const isEditing = Boolean(order?.id);
     const clientOptions = data.clients.map((client) => `<option value="${esc(client.id)}" ${String(client.id) === String(order?.cliente_id) ? "selected" : ""}>${esc(client.nombre)}${client.telefono ? ` · ${esc(client.telefono)}` : ""}</option>`).join("");
     const body = `<div class="form-grid order-form-grid">
       ${!isEditing ? selectField("Tipo de trabajo", "tipo", ["Particular", "Gremio"], "Particular") : ""}
-      ${selectField("Sucursal", "negocio", Rules.BRANCHES, order?.negocio || "E30")}
+      ${selectField("Sucursal", "negocio", Rules.BRANCHES, order?.negocio || "i30")}
       ${selectField("Moneda del trabajo", "moneda", ["ARS", "USD"], order?.moneda || "ARS")}
       ${isEditing ? selectField("Estado", "estado", Rules.ORDER_STATES, order?.estado || "Recibido", "span-2") : ""}
       <div class="field span-2" id="client-picker-wrap"><label for="f-cliente_id">Cliente *</label>
@@ -811,7 +811,7 @@
     await printTicketWithQZ();
   }
   function monthStart(){const d=new Date();return new Date(d.getFullYear(),d.getMonth(),1);}
-  function renderCash(){if(!$("#cash-list"))return;const start=monthStart();const month=data.cash.filter(x=>new Date(x.creado)>=start);const income=month.filter(x=>x.tipo==="Ingreso").reduce((a,x)=>a+Number(x.importe),0);const expense=month.filter(x=>x.tipo==="Egreso").reduce((a,x)=>a+Number(x.importe),0);$("#cash-income").textContent=money(income);$("#cash-expense").textContent=money(expense);$("#cash-net").textContent=money(income-expense);const branch=$("#cash-branch")?.value||"";const rows=data.cash.filter(x=>!branch||x.sucursal===branch);$("#cash-list").innerHTML=rows.map(x=>"<article class=\"order-row cash-row\"><div class=\"row-main\"><b>"+esc(x.concepto)+"</b><small>"+date(x.creado)+" · "+esc(x.categoria)+" · "+esc(x.medio)+"</small></div><span class=\"branch-pill\">"+esc(x.sucursal)+"</span><b class=\"money\" style=\"color:"+(x.tipo==="Ingreso"?"#16805d":"#b42318")+"\">"+(x.tipo==="Ingreso"?"+":"−")+money(x.importe)+"</b></article>").join("")||"<div class=\"empty-state\">Todavía no hay movimientos de caja.</div>";}
+  function renderCash(){if(!$("#cash-list"))return;const start=monthStart();const month=data.cash.filter(x=>x.sucursal==="i30"&&new Date(x.creado)>=start);const income=month.filter(x=>x.tipo==="Ingreso").reduce((a,x)=>a+Number(x.importe),0);const expense=month.filter(x=>x.tipo==="Egreso").reduce((a,x)=>a+Number(x.importe),0);$("#cash-income").textContent=money(income);$("#cash-expense").textContent=money(expense);$("#cash-net").textContent=money(income-expense);const branch=$("#cash-branch")?.value||"i30";const rows=data.cash.filter(x=>!branch||x.sucursal===branch);$("#cash-list").innerHTML=rows.map(x=>"<article class=\"order-row cash-row\"><div class=\"row-main\"><b>"+esc(x.concepto)+"</b><small>"+date(x.creado)+" · "+esc(x.categoria)+" · "+esc(x.medio)+"</small></div><span class=\"branch-pill\">"+esc(x.sucursal)+"</span><b class=\"money\" style=\"color:"+(x.tipo==="Ingreso"?"#16805d":"#b42318")+"\">"+(x.tipo==="Ingreso"?"+":"−")+money(x.importe)+"</b></article>").join("")||"<div class=\"empty-state\">Todavía no hay movimientos de caja.</div>";}
   function renderStock(search=""){
     if(!$("#stock-list"))return;
     const q=search.toLocaleLowerCase("es-AR").trim();
@@ -838,7 +838,7 @@
       const subtotal = Number(line.subtotal ?? qty * unit);
       return `<div class="ticket-money-row"><span>${esc(name)} × ${qty}</span><strong>${money(subtotal)}</strong></div>`;
     }).join("");
-    const brand = getE30Settings().businessName || "E30 · Técnico de celulares";
+    const brand = getE30Settings().i30Name || "i30 | iPhone Service";
     const customer = sale.cliente || "Consumidor final";
     const total = Number(sale.total || 0);
     $("#print-area").innerHTML = `<div class="ticket">
@@ -848,7 +848,7 @@
       <p class="ticket-date">${date(sale.creado)}</p>
       <hr class="ticket-rule">
       <section class="ticket-section"><span class="ticket-label">CLIENTE</span><p class="ticket-value">${esc(customer)}</p></section>
-      <section class="ticket-section"><span class="ticket-label">SUCURSAL</span><p class="ticket-value">${esc(sale.sucursal || "E30")}</p></section>
+      <section class="ticket-section"><span class="ticket-label">SUCURSAL</span><p class="ticket-value">${esc(sale.sucursal || "i30")}</p></section>
       <hr class="ticket-rule">
       <span class="ticket-label">DETALLE</span>
       ${items || `<p class="ticket-value">${esc(sale.concepto || "Venta")}</p>`}
@@ -858,8 +858,8 @@
     await printTicketWithQZ();
   }
 
-  function renderSales(){if(!$("#sales-list"))return;const start=monthStart();const rows=data.sales.filter(x=>new Date(x.creado)>=start);$("#sales-total").textContent=money(rows.reduce((a,x)=>a+Number(x.total),0));$("#sales-units").textContent=rows.reduce((a,x)=>a+(x.venta_items||[]).reduce((n,i)=>n+Number(i.cantidad),0),0);$("#sales-margin").textContent=money(rows.reduce((a,x)=>a+Number(x.total)-Number(x.costo_total),0));$("#sales-list").innerHTML=data.sales.map(x=>"<article class=\"order-row sales-row\"><div class=\"row-main\"><b>Venta #"+x.id+" · "+esc(x.concepto||"Venta")+"</b><small>"+date(x.creado)+" · "+esc(x.cliente||"Consumidor final")+" · "+esc(x.medio)+"</small></div><span class=\"branch-pill\">"+esc(x.sucursal)+"</span><b class=\"money\">"+orderMoney(x.total, x)+"</b><button class=\"button button-small\" type=\"button\" data-sale-ticket=\""+x.id+"\">Imprimir ticket</button></article>").join("")||"<div class=\"empty-state\">Todavía no hay ventas.</div>";}
-  function openCashForm(){const body="<div class=\"form-grid\">"+selectField("Tipo","tipo",["Egreso","Ingreso"],"Egreso")+selectField("Sucursal","sucursal",Rules.BRANCHES,"E30")+formField("Categoría","categoria","Gastos del local")+selectField("Medio","medio",Rules.PAYMENT_METHODS,"Efectivo")+formField("Concepto *","concepto")+formField("Importe *","importe","","number")+"</div>";openModal("Registrar movimiento","CAJA",body,actionButtons("Cancelar","Guardar movimiento"));$("#modal-form").dataset.action="save-cash";}
+  function renderSales(){if(!$("#sales-list"))return;const start=monthStart();const rows=data.sales.filter(x=>x.sucursal==="i30"&&new Date(x.creado)>=start);$("#sales-total").textContent=money(rows.reduce((a,x)=>a+Number(x.total),0));$("#sales-units").textContent=rows.reduce((a,x)=>a+(x.venta_items||[]).reduce((n,i)=>n+Number(i.cantidad),0),0);$("#sales-margin").textContent=money(rows.reduce((a,x)=>a+Number(x.total)-Number(x.costo_total),0));$("#sales-list").innerHTML=data.sales.filter(x=>x.sucursal==="i30").map(x=>"<article class=\"order-row sales-row\"><div class=\"row-main\"><b>Venta #"+x.id+" · "+esc(x.concepto||"Venta")+"</b><small>"+date(x.creado)+" · "+esc(x.cliente||"Consumidor final")+" · "+esc(x.medio)+"</small></div><span class=\"branch-pill\">"+esc(x.sucursal)+"</span><b class=\"money\">"+orderMoney(x.total, x)+"</b><button class=\"button button-small\" type=\"button\" data-sale-ticket=\""+x.id+"\">Imprimir ticket</button></article>").join("")||"<div class=\"empty-state\">Todavía no hay ventas.</div>";}
+  function openCashForm(){const body="<div class=\"form-grid\">"+selectField("Tipo","tipo",["Egreso","Ingreso"],"Egreso")+selectField("Sucursal","sucursal",Rules.BRANCHES,"i30")+formField("Categoría","categoria","Gastos del local")+selectField("Medio","medio",Rules.PAYMENT_METHODS,"Efectivo")+formField("Concepto *","concepto")+formField("Importe *","importe","","number")+"</div>";openModal("Registrar movimiento","CAJA",body,actionButtons("Cancelar","Guardar movimiento"));$("#modal-form").dataset.action="save-cash";}
   function openStockForm(item=null){const body="<div class=\"form-grid\">"+formField("Nombre *","nombre",item?.nombre||"")+formField("Categoría","categoria",item?.categoria||"Accesorios")+formField("SKU / código de barras","sku",item?.sku||"")+formField("Cantidad inicial","cantidad",item?.cantidad??0,"number")+formField("Costo unitario","costo",item?.costo??0,"number")+formField("Precio de venta","precio",item?.precio??0,"number")+formField("Stock mínimo","minimo",item?.minimo??0,"number")+"</div>";openModal(item?"Editar artículo":"Nuevo artículo","INVENTARIO",body,actionButtons());$("#modal-form").dataset.action="save-stock";$("#modal-form").dataset.id=item?.id||"";const sku=$("#f-sku");const scan=document.createElement("button");scan.type="button";scan.className="button";scan.textContent="Escanear código de barras";scan.addEventListener("click",startStockBarcodeScanner);sku.parentElement.appendChild(scan);}
   async function startStockBarcodeScanner(){
     let scanner=null;let closed=false;
@@ -880,15 +880,15 @@
     }catch(e){await close();notice(e.message||"No se pudo iniciar la cámara. Revisá los permisos del navegador.",true);}
   }
   function openStockMove(itemId){const item=data.stockItems.find(x=>String(x.id)===String(itemId));if(!item)return;const body="<p class=\"muted\">"+esc(item.nombre)+" · Stock actual: "+item.cantidad+"</p><div class=\"form-grid\">"+selectField("Movimiento","tipo",["Entrada","Salida","Ajuste"],"Entrada")+formField("Cantidad *","cantidad","1","number")+formField("Costo unitario","costo",item.costo,"number")+"<div class=\"field span-2\"><label for=\"f-nota\">Nota</label><input id=\"f-nota\" name=\"nota\"></div></div>";openModal("Movimiento de stock","ARTÍCULO #"+item.id,body,actionButtons());$("#modal-form").dataset.action="stock-move";$("#modal-form").dataset.id=item.id;}
-  function openSaleForm(){const active=data.stockItems.filter(x=>x.activo&&Number(x.cantidad)>0);if(!active.length)return notice("Primero cargá artículos con stock disponible.",true);const opts=active.map(x=>x.id+" · "+x.nombre+" · "+x.cantidad+" disponibles");const body="<div class=\"form-grid\">"+selectField("Artículo *","item_id",opts,opts[0],"span-2")+formField("Cantidad *","cantidad","1","number")+formField("Precio unitario","precio_unitario",active[0].precio,"number")+formField("Cliente (opcional)","cliente")+selectField("Sucursal","sucursal",Rules.BRANCHES,"E30")+selectField("Medio de pago","medio",Rules.PAYMENT_METHODS,"Efectivo")+"</div><p class=\"muted\">Al confirmar se descuenta el stock y se registra el ingreso en caja.</p>";openModal("Nueva venta","VENTAS",body,actionButtons("Cancelar","Registrar venta"));$("#modal-form").dataset.action="save-sale";$("#f-item_id").addEventListener("change",()=>{const id=$("#f-item_id").value.split(" · ")[0];const item=active.find(x=>String(x.id)===id);if(item)$("#f-precio_unitario").value=item.precio;});}
+  function openSaleForm(){const active=data.stockItems.filter(x=>x.activo&&Number(x.cantidad)>0);if(!active.length)return notice("Primero cargá artículos con stock disponible.",true);const opts=active.map(x=>x.id+" · "+x.nombre+" · "+x.cantidad+" disponibles");const body="<div class=\"form-grid\">"+selectField("Artículo *","item_id",opts,opts[0],"span-2")+formField("Cantidad *","cantidad","1","number")+formField("Precio unitario","precio_unitario",active[0].precio,"number")+formField("Cliente (opcional)","cliente")+selectField("Sucursal","sucursal",Rules.BRANCHES,"i30")+selectField("Medio de pago","medio",Rules.PAYMENT_METHODS,"Efectivo")+"</div><p class=\"muted\">Al confirmar se descuenta el stock y se registra el ingreso en caja.</p>";openModal("Nueva venta","VENTAS",body,actionButtons("Cancelar","Registrar venta"));$("#modal-form").dataset.action="save-sale";$("#f-item_id").addEventListener("change",()=>{const id=$("#f-item_id").value.split(" · ")[0];const item=active.find(x=>String(x.id)===id);if(item)$("#f-precio_unitario").value=item.precio;});}
   function renderClaims(){if(!$("#claims-list"))return;$("#claims-list").innerHTML=data.claims.map(x=>"<article class=\"order-row\"><div class=\"row-main\"><b>Reclamo #"+x.id+" · Orden #"+x.orden_id+"</b><small>"+esc(x.ordenes?.modelo||"Equipo")+" · "+esc(x.ordenes?.cliente||x.ordenes?.gremio||"Cliente")+" · "+date(x.creado)+"</small></div><span class=\"state-pill pending\">"+esc(x.estado)+"</span><div class=\"price-actions\"><button class=\"button\" data-claim-edit=\""+x.id+"\">Abrir</button></div></article>").join("")||"<div class=\"empty-state\">No hay reclamos cargados.</div>";}
   function renderReports() {
     if (!$("#branch-report")) return;
     const start = monthStart();
-    const orders = data.orders.filter((x) => new Date(x.creada) >= start);
+    const orders = data.orders.filter((x) => x.negocio === "i30" && new Date(x.creada) >= start);
     // Los cobros son exclusivamente pagos registrados, asociados a la moneda de su orden.
     const monthPayments = data.orders.flatMap((order) => (order.pagos || []).filter((p) => new Date(p.creado) >= start).map((p) => ({ ...p, negocio: order.negocio, moneda: order.moneda || "ARS" })));
-    const sales = data.sales.filter((x) => new Date(x.creado) >= start);
+    const sales = data.sales.filter((x) => x.sucursal === "i30" && new Date(x.creado) >= start);
     const billed = currencySums(orders, row => row.total);
     const collected = currencySums(monthPayments, row => row.importe);
     const balance = currencySums(orders, row => Rules.balance(row));
@@ -902,7 +902,7 @@
     $("#report-cost").textContent = formatCurrencySums(cost);
     $("#report-profit").textContent = formatCurrencySums(profit);
     $("#report-sales").textContent = money(sales.reduce((sum, row) => sum + Number(row.total || 0), 0));
-    $("#pending-costs-list").innerHTML = data.orders.filter(x => x.estado === "Entregado" && !x.costos_cargados).sort((a,b) => new Date(b.entregada || b.creada) - new Date(a.entregada || a.creada)).map(x => `<article class="order-row"><div class="row-main"><b>Orden #${x.id} · ${esc(x.modelo || "Equipo")}</b><small>${esc(x.cliente || x.gremio || "Cliente")} · ${esc(x.negocio)} · ${orderMoney(x.total, x)} · Entregada ${date(x.entregada)}</small></div><span class="state-pill pending">Costos pendientes</span><button class="button" data-costs="${x.id}">Completar costos</button></article>`).join("") || `<div class="empty-state">No hay costos pendientes de completar.</div>`;
+    $("#pending-costs-list").innerHTML = data.orders.filter(x => x.negocio === "i30" && x.estado === "Entregado" && !x.costos_cargados).sort((a,b) => new Date(b.entregada || b.creada) - new Date(a.entregada || a.creada)).map(x => `<article class="order-row"><div class="row-main"><b>Orden #${x.id} · ${esc(x.modelo || "Equipo")}</b><small>${esc(x.cliente || x.gremio || "Cliente")} · ${esc(x.negocio)} · ${orderMoney(x.total, x)} · Entregada ${date(x.entregada)}</small></div><span class="state-pill pending">Costos pendientes</span><button class="button" data-costs="${x.id}">Completar costos</button></article>`).join("") || `<div class="empty-state">No hay costos pendientes de completar.</div>`;
     $("#branch-report").innerHTML = Rules.BRANCHES.map(branch => {
       const rows = orders.filter(x => x.negocio === branch);
       const payments = monthPayments.filter(x => x.negocio === branch);

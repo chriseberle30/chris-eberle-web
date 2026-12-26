@@ -4,7 +4,7 @@
   if (typeof module === "object" && module.exports) module.exports = api;
   else root.E30Gestion = api;
 })(typeof globalThis !== "undefined" ? globalThis : this, function () {
-  const BRANCHES = ["E30", "i30"];
+  const BRANCHES = ["i30"];
   const ORDER_STATES = ["Recibido", "Pendiente", "Esperando repuesto", "En reparación", "Listo", "Entregado", "No reparable", "Cancelado"];
   const PAYMENT_METHODS = ["Efectivo", "Transferencia", "Mercado Pago", "Tarjeta"];
   const clean = (value) => String(value ?? "").trim();

@@ -184,7 +184,7 @@
     $("#home-income").textContent = money(income);
     $("#home-active").textContent = active.length;
     $("#home-ready").textContent = active.filter(x => x.estado === "Listo").length;
-    const recent = [...active].sort((a,b) => new Date(b.creada || 0) - new Date(a.creada || 0)).slice(0,8);
+    const recent = [...active].filter(order => order.negocio === "i30").sort((a,b) => new Date(b.creada || 0) - new Date(a.creada || 0)).slice(0,8);
     $("#home-orders-list").innerHTML = recent.map(order => {
       const client = order.clientes?.nombre || order.cliente || order.gremio || "Cliente sin nombre";
       const phone = formatPhone(order.telefono || order.clientes?.telefono || "");
@@ -217,7 +217,7 @@
     return digits;
   }
   function renderOrders(rows = data.orders, target = "#orders-list") {
-    const branch = $("#branch-filter")?.value || "";
+    const branch = $("#branch-filter")?.value || "i30";
     const state = $("#state-filter")?.value || "";
     const filtered = rows.filter((order) => (!branch || order.negocio === branch) && (!state || order.estado === state));
     $("#order-count").textContent = `${filtered.length} ${filtered.length === 1 ? "orden" : "órdenes"}`;
@@ -811,7 +811,7 @@
     await printTicketWithQZ();
   }
   function monthStart(){const d=new Date();return new Date(d.getFullYear(),d.getMonth(),1);}
-  function renderCash(){if(!$("#cash-list"))return;const start=monthStart();const month=data.cash.filter(x=>x.sucursal==="i30"&&new Date(x.creado)>=start);const income=month.filter(x=>x.tipo==="Ingreso").reduce((a,x)=>a+Number(x.importe),0);const expense=month.filter(x=>x.tipo==="Egreso").reduce((a,x)=>a+Number(x.importe),0);$("#cash-income").textContent=money(income);$("#cash-expense").textContent=money(expense);$("#cash-net").textContent=money(income-expense);const branch=$("#cash-branch")?.value||"";const rows=data.cash.filter(x=>!branch||x.sucursal===branch);$("#cash-list").innerHTML=rows.map(x=>"<article class=\"order-row cash-row\"><div class=\"row-main\"><b>"+esc(x.concepto)+"</b><small>"+date(x.creado)+" · "+esc(x.categoria)+" · "+esc(x.medio)+"</small></div><span class=\"branch-pill\">"+esc(x.sucursal)+"</span><b class=\"money\" style=\"color:"+(x.tipo==="Ingreso"?"#16805d":"#b42318")+"\">"+(x.tipo==="Ingreso"?"+":"−")+money(x.importe)+"</b></article>").join("")||"<div class=\"empty-state\">Todavía no hay movimientos de caja.</div>";}
+  function renderCash(){if(!$("#cash-list"))return;const start=monthStart();const month=data.cash.filter(x=>x.sucursal==="i30"&&new Date(x.creado)>=start);const income=month.filter(x=>x.tipo==="Ingreso").reduce((a,x)=>a+Number(x.importe),0);const expense=month.filter(x=>x.tipo==="Egreso").reduce((a,x)=>a+Number(x.importe),0);$("#cash-income").textContent=money(income);$("#cash-expense").textContent=money(expense);$("#cash-net").textContent=money(income-expense);const branch=$("#cash-branch")?.value||"i30";const rows=data.cash.filter(x=>!branch||x.sucursal===branch);$("#cash-list").innerHTML=rows.map(x=>"<article class=\"order-row cash-row\"><div class=\"row-main\"><b>"+esc(x.concepto)+"</b><small>"+date(x.creado)+" · "+esc(x.categoria)+" · "+esc(x.medio)+"</small></div><span class=\"branch-pill\">"+esc(x.sucursal)+"</span><b class=\"money\" style=\"color:"+(x.tipo==="Ingreso"?"#16805d":"#b42318")+"\">"+(x.tipo==="Ingreso"?"+":"−")+money(x.importe)+"</b></article>").join("")||"<div class=\"empty-state\">Todavía no hay movimientos de caja.</div>";}
   function renderStock(search=""){
     if(!$("#stock-list"))return;
     const q=search.toLocaleLowerCase("es-AR").trim();

@@ -1,0 +1,24 @@
+name: G30 i30 validation
+
+on:
+  push:
+    branches:
+      - feature/i30-control-financiero-2026-12
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Check JavaScript syntax
+        run: |
+          node --check preview/assets/e30-gestion-domain.js
+          node --check preview/assets/gestion-v2-dollar-prices.js
+      - name: Run i30 scope and domain tests
+        run: node --test tests/g30-i30.test.cjs

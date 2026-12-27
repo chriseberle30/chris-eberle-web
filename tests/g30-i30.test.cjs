@@ -1,0 +1,37 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+
+const Rules = require("../preview/assets/e30-gestion-domain.js");
+const app = fs.readFileSync(path.join(__dirname, "../preview/assets/gestion-v2-dollar-prices.js"), "utf8");
+const html = fs.readFileSync(path.join(__dirname, "../preview/gestion-v2.html"), "utf8");
+
+test("i30 es la única sucursal operativa", () => {
+  assert.deepEqual(Rules.BRANCHES, ["i30"]);
+  assert.throws(() => Rules.validateOrder({ negocio: "E30", modelo: "iPhone", falla: "Prueba", total: 10 }));
+  assert.equal(Rules.validateOrder({ negocio: "i30", modelo: "iPhone", falla: "Prueba", total: 10 }).negocio, "i30");
+});
+
+test("el saldo se calcula descontando pagos registrados", () => {
+  assert.equal(Rules.balance({ total: 100, pagos: [{ importe: 35 }, { importe: 15 }] }), 50);
+});
+
+test("las consultas de órdenes, pagos, clientes y garantías quedan limitadas a i30", () => {
+  assert.match(app, /query = query\.eq\("negocio", "i30"\)/);
+  assert.match(app, /data\.orders\.filter\(order => order\.negocio === "i30"\)\.flatMap/);
+  assert.match(app, /data\.claims\.filter\(x=>x\.ordenes\?\.negocio==="i30"\)/);
+  assert.match(app, /\.eq\("cliente_id", client\.id\)\.eq\("negocio", "i30"\)/);
+});
+
+test("caja y ventas nuevas usan i30 sin selector de historial E30", () => {
+  assert.match(app, /selectField\("Sucursal","sucursal",Rules\.BRANCHES,"i30"\)/);
+  assert.match(html, /<option value="i30" selected>i30 · Moreno<\/option>/);
+  assert.doesNotMatch(html, /Ver historial completo/);
+});
+
+test("reportes, ventas y costos pendientes se calculan solo con i30", () => {
+  assert.match(app, /const orders = data\.orders\.filter\(\(x\) => x\.negocio === "i30"/);
+  assert.match(app, /data\.sales\.filter\(x => x\.sucursal==="i30"/);
+  assert.match(app, /data\.orders\.filter\(x => x\.negocio === "i30" && x\.estado === "Entregado"/);
+});

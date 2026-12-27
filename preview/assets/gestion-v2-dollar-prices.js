@@ -55,6 +55,7 @@
   async function loadOrders({ trash = false, search = "" } = {}) {
     let query = sb.from("ordenes").select("*,pagos(id,importe,medio,creado),clientes(id,nombre,telefono)").order("id", { ascending: false }).limit(500);
     query = trash ? query.not("borrada", "is", null) : query.is("borrada", null);
+    query = query.eq("negocio", "i30");
     const idSearch = search.trim();
     const words = idSearch.split(/\s+/).filter(Boolean).slice(0, 4);
     for (const word of words) {
@@ -162,14 +163,14 @@
     label.textContent = stamp ? "Último respaldo descargado: " + new Date(stamp).toLocaleString("es-AR") : "Todavía no descargaste un respaldo desde este dispositivo";
   }
   function downloadDataBackup() {
-    const backup = { app: "E30 Gestión", version: 1, createdAt: new Date().toISOString(), data: {
+    const backup = { app: "Gestion30 · i30 Moreno", version: 1, createdAt: new Date().toISOString(), data: {
       clients: data.clients, orders: data.orders, prices: data.prices, trash: data.trash,
       cash: data.cash, stockItems: data.stockItems, sales: data.sales, claims: data.claims
     }};
     const blob = new Blob([JSON.stringify(backup, null, 2)], { type: "application/json" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
-    link.href = url; link.download = "e30-respaldo-" + new Date().toISOString().slice(0,10) + ".json";
+    link.href = url; link.download = "g30-i30-respaldo-" + new Date().toISOString().slice(0,10) + ".json";
     document.body.appendChild(link); link.click(); link.remove(); URL.revokeObjectURL(url);
     localStorage.setItem("e30_last_backup_download", backup.createdAt);
     updateBackupStatus();
@@ -424,7 +425,7 @@
   }
   async function openClient(clientId) {
     const client = data.clients.find((row) => String(row.id) === String(clientId)); if (!client) return;
-    const { data: linked, error } = await sb.from("ordenes").select("id,cliente_id,cliente,modelo,estado,total,negocio,creada,borrada").eq("cliente_id", client.id).order("creada", { ascending: false }).limit(1000);
+    const { data: linked, error } = await sb.from("ordenes").select("id,cliente_id,cliente,modelo,estado,total,negocio,creada,borrada").eq("cliente_id", client.id).eq("negocio", "i30").order("creada", { ascending: false }).limit(1000);
     if (error) return notice(`No se pudo cargar el historial del cliente: ${error.message}`, true);
     const orders = linked || [];
     const body = `<div class="detail-grid"><div class="detail-item"><small>Teléfono</small><b>${esc(client.telefono || "—")}</b></div><div class="detail-item"><small>Email</small><b>${esc(client.email || "—")}</b></div></div><p>${esc(client.notas || "Sin notas")}</p><h3 class="section-title">Historial de reparaciones · ${orders.length}</h3>${orders.map((order) => `<div class="history-item" data-open-order="${order.id}"><b>#${order.id} · ${esc(order.modelo || "Equipo")}</b> · ${esc(order.borrada ? "En papelera" : order.estado)} · ${orderMoney(order.total, order)}<small>${date(order.creada)} · ${esc(order.negocio)}</small></div>`).join("") || `<p class="muted">Este cliente todavía no tiene órdenes asociadas.</p>`}<div class="quick-actions"><button class="button" data-edit-client="${esc(client.id)}">Editar cliente</button><button class="button primary" data-client-new-order="${esc(client.id)}">＋ Crear orden</button></div>`;
@@ -881,13 +882,13 @@
   }
   function openStockMove(itemId){const item=data.stockItems.find(x=>String(x.id)===String(itemId));if(!item)return;const body="<p class=\"muted\">"+esc(item.nombre)+" · Stock actual: "+item.cantidad+"</p><div class=\"form-grid\">"+selectField("Movimiento","tipo",["Entrada","Salida","Ajuste"],"Entrada")+formField("Cantidad *","cantidad","1","number")+formField("Costo unitario","costo",item.costo,"number")+"<div class=\"field span-2\"><label for=\"f-nota\">Nota</label><input id=\"f-nota\" name=\"nota\"></div></div>";openModal("Movimiento de stock","ARTÍCULO #"+item.id,body,actionButtons());$("#modal-form").dataset.action="stock-move";$("#modal-form").dataset.id=item.id;}
   function openSaleForm(){const active=data.stockItems.filter(x=>x.activo&&Number(x.cantidad)>0);if(!active.length)return notice("Primero cargá artículos con stock disponible.",true);const opts=active.map(x=>x.id+" · "+x.nombre+" · "+x.cantidad+" disponibles");const body="<div class=\"form-grid\">"+selectField("Artículo *","item_id",opts,opts[0],"span-2")+formField("Cantidad *","cantidad","1","number")+formField("Precio unitario","precio_unitario",active[0].precio,"number")+formField("Cliente (opcional)","cliente")+selectField("Sucursal","sucursal",Rules.BRANCHES,"i30")+selectField("Medio de pago","medio",Rules.PAYMENT_METHODS,"Efectivo")+"</div><p class=\"muted\">Al confirmar se descuenta el stock y se registra el ingreso en caja.</p>";openModal("Nueva venta","VENTAS",body,actionButtons("Cancelar","Registrar venta"));$("#modal-form").dataset.action="save-sale";$("#f-item_id").addEventListener("change",()=>{const id=$("#f-item_id").value.split(" · ")[0];const item=active.find(x=>String(x.id)===id);if(item)$("#f-precio_unitario").value=item.precio;});}
-  function renderClaims(){if(!$("#claims-list"))return;$("#claims-list").innerHTML=data.claims.map(x=>"<article class=\"order-row\"><div class=\"row-main\"><b>Reclamo #"+x.id+" · Orden #"+x.orden_id+"</b><small>"+esc(x.ordenes?.modelo||"Equipo")+" · "+esc(x.ordenes?.cliente||x.ordenes?.gremio||"Cliente")+" · "+date(x.creado)+"</small></div><span class=\"state-pill pending\">"+esc(x.estado)+"</span><div class=\"price-actions\"><button class=\"button\" data-claim-edit=\""+x.id+"\">Abrir</button></div></article>").join("")||"<div class=\"empty-state\">No hay reclamos cargados.</div>";}
+  function renderClaims(){if(!$("#claims-list"))return;$("#claims-list").innerHTML=data.claims.filter(x=>x.ordenes?.negocio==="i30").map(x=>"<article class=\"order-row\"><div class=\"row-main\"><b>Reclamo #"+x.id+" · Orden #"+x.orden_id+"</b><small>"+esc(x.ordenes?.modelo||"Equipo")+" · "+esc(x.ordenes?.cliente||x.ordenes?.gremio||"Cliente")+" · "+date(x.creado)+"</small></div><span class=\"state-pill pending\">"+esc(x.estado)+"</span><div class=\"price-actions\"><button class=\"button\" data-claim-edit=\""+x.id+"\">Abrir</button></div></article>").join("")||"<div class=\"empty-state\">No hay reclamos cargados.</div>";}
   function renderReports() {
     if (!$("#branch-report")) return;
     const start = monthStart();
     const orders = data.orders.filter((x) => x.negocio === "i30" && new Date(x.creada) >= start);
     // Los cobros son exclusivamente pagos registrados, asociados a la moneda de su orden.
-    const monthPayments = data.orders.flatMap((order) => (order.pagos || []).filter((p) => new Date(p.creado) >= start).map((p) => ({ ...p, negocio: order.negocio, moneda: order.moneda || "ARS" })));
+    const monthPayments = data.orders.filter(order => order.negocio === "i30").flatMap((order) => (order.pagos || []).filter((p) => new Date(p.creado) >= start).map((p) => ({ ...p, negocio: order.negocio, moneda: order.moneda || "ARS" })));
     const sales = data.sales.filter((x) => x.sucursal === "i30" && new Date(x.creado) >= start);
     const billed = currencySums(orders, row => row.total);
     const collected = currencySums(monthPayments, row => row.importe);
@@ -917,7 +918,7 @@
       return `<article class="order-row report-row"><div class="row-main"><b>${branch}</b><small>${rows.length} órdenes creadas · ${branchCosted.length} con costos completos</small></div><div class="row-main"><small>Total acordado</small><b>${formatCurrencySums(branchBilled)}</b></div><div class="row-main"><small>Cobrado real este mes</small><b>${formatCurrencySums(branchPaid)}</b></div><div class="row-main"><small>Saldo pendiente</small><b>${formatCurrencySums(branchBalance)}</b></div><div class="row-main"><small>Costos cargados</small><b>${formatCurrencySums(branchCost)}</b></div><div class="row-main"><small>Ganancia estimada</small><b>${formatCurrencySums(branchProfit)}</b></div><div class="row-main"><small>Ventas accesorios (ARS)</small><b>${money(sold)}</b></div></article>`;
     }).join("");
   }
-  function openClaimForm(claim=null){const orderOpts=data.orders.filter(x=>x.estado==="Entregado"||Number(x.garantia_dias)>0).map(x=>String(x.id)+" · "+x.modelo+" · "+(x.cliente||x.gremio||"Cliente"));const body="<div class=\"form-grid\">"+selectField("Orden *","orden_id",orderOpts,claim?String(claim.orden_id)+" · "+(claim.ordenes?.modelo||""):"") +formField("Motivo del reclamo *","motivo",claim?.motivo||"","text","span-2")+selectField("Estado","estado",["Abierto","En revisión","Aprobado","Rechazado","Resuelto"],claim?.estado||"Abierto")+formField("Diagnóstico","diagnostico",claim?.diagnostico||"","text","span-2")+formField("Resolución","resolucion",claim?.resolucion||"","text","span-2")+"</div>";openModal(claim?"Reclamo #"+claim.id:"Nuevo reclamo","GARANTÍA",body,actionButtons());$("#modal-form").dataset.action="save-claim";$("#modal-form").dataset.id=claim?.id||"";}
+  function openClaimForm(claim=null){const orderOpts=data.orders.filter(x=>x.negocio==="i30"&&(x.estado==="Entregado"||Number(x.garantia_dias)>0)).map(x=>String(x.id)+" · "+x.modelo+" · "+(x.cliente||x.gremio||"Cliente"));const body="<div class=\"form-grid\">"+selectField("Orden *","orden_id",orderOpts,claim?String(claim.orden_id)+" · "+(claim.ordenes?.modelo||""):"") +formField("Motivo del reclamo *","motivo",claim?.motivo||"","text","span-2")+selectField("Estado","estado",["Abierto","En revisión","Aprobado","Rechazado","Resuelto"],claim?.estado||"Abierto")+formField("Diagnóstico","diagnostico",claim?.diagnostico||"","text","span-2")+formField("Resolución","resolucion",claim?.resolucion||"","text","span-2")+"</div>";openModal(claim?"Reclamo #"+claim.id:"Nuevo reclamo","GARANTÍA",body,actionButtons());$("#modal-form").dataset.action="save-claim";$("#modal-form").dataset.id=claim?.id||"";}
   function bindEvents() {
     $$("[data-view]").forEach((button) => button.addEventListener("click", () => setView(button.dataset.view)));
     $("#login-form").addEventListener("submit", async (event) => {

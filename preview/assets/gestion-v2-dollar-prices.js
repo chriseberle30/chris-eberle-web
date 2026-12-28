@@ -8,6 +8,7 @@
     auth: { persistSession: true, autoRefreshToken: true },
   });
   const Rules = window.E30Gestion;
+  const DEFAULT_WARRANTY_TERMS = "La garantía cubre el trabajo realizado y el repuesto instalado. No cubre golpes, humedad ni manipulación de terceros.";
   const CLIENT_ORIGINS = ["Sin indicar", "Google", "Instagram", "Vidriera", "Recomendado", "Ya era cliente", "Otro"];
   const $ = (selector, root = document) => root.querySelector(selector);
   const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
@@ -266,12 +267,13 @@
     const days = order.garantia_dias == null ? 30 : Number(order.garantia_dias);
     const from = new Date(order.entregada || Date.now()); const until = new Date(from.getFullYear(), from.getMonth(), from.getDate() + days);
     const day = (value) => value.toLocaleDateString("es-AR", { day: "2-digit", month: "2-digit", year: "numeric" });
-    const start = day(from) === day(new Date()) ? "Desde hoy corren" : `Desde el ${day(from)} corren`;
+    // En el mensaje va la versión corta con las mismas exclusiones; el texto completo queda en el comprobante.
+    const terms = !order.garantia_condiciones || order.garantia_condiciones === DEFAULT_WARRANTY_TERMS ? "No cubre golpes, humedad ni si lo abre otro técnico." : order.garantia_condiciones;
     return [
-      `Hola${name ? " " + name : ""}, gracias por confiar en i30.`,
-      `Retiraste: ${order.modelo || "tu equipo"} (orden #${order.id}).${days > 0 ? `\n${start} los ${days} días de garantía. Vence el ${day(until)}.${order.garantia_condiciones ? `\n${order.garantia_condiciones}` : ""}` : ""}`,
-      !guild && link ? `¿Nos contás cómo te fue en Google? Nos ayuda mucho:\n${link}` : "",
-      "Cualquier cosa, escribinos por acá.\ni30 | Chris Eberle",
+      `Hola${name ? " " + name : ""}, ¡gracias por confiar en i30!`,
+      days > 0 ? `Tu ${order.modelo || "equipo"} tiene garantía hasta el ${day(until)}. ${terms}` : "",
+      !guild && link ? `¿Nos dejás tu opinión en Google? Es un minuto y nos ayuda mucho:\n${link}` : "",
+      `Cualquier cosa, escribinos por acá.\nOrden #${order.id}`,
     ].filter(Boolean).join("\n\n");
   }
   function openDeliveryMessage(orderId) {
@@ -704,7 +706,7 @@
         if (tipo === "Gremio" && !values.gremio?.trim()) throw new Error("Ingresá el nombre del técnico o comercio.");
         
         const valid = Rules.validateOrder({ ...values, sena: action === "create-order" ? values.sena : 0 });
-        const payload = { cliente_id: tipo === "Particular" ? client.id : null, cliente: tipo === "Particular" ? client.nombre : values.gremio.trim(), telefono: tipo === "Particular" ? client.telefono : values.nuevo_telefono || null, negocio: valid.negocio, moneda: valid.moneda, tipo, gremio: tipo === "Gremio" ? values.gremio.trim() : null, marca: null, modelo: valid.modelo, falla: valid.falla, estado: values.estado || "Recibido", total: valid.total, notas: values.notas || null, estado_ingreso: values.estado_ingreso?.trim() || null, imei: values.imei || null, origen: values.origen && values.origen !== CLIENT_ORIGINS[0] ? values.origen : null, garantia_dias: values.garantia_dias === "Sin garantía" ? 0 : Number(values.garantia_dias || 30), garantia_condiciones: getE30Settings().warrantyTerms || "La garantía cubre el trabajo realizado y el repuesto instalado. No cubre golpes, humedad ni manipulación de terceros.", trabajo_realizado: values.trabajo_realizado || null };
+        const payload = { cliente_id: tipo === "Particular" ? client.id : null, cliente: tipo === "Particular" ? client.nombre : values.gremio.trim(), telefono: tipo === "Particular" ? client.telefono : values.nuevo_telefono || null, negocio: valid.negocio, moneda: valid.moneda, tipo, gremio: tipo === "Gremio" ? values.gremio.trim() : null, marca: null, modelo: valid.modelo, falla: valid.falla, estado: values.estado || "Recibido", total: valid.total, notas: values.notas || null, estado_ingreso: values.estado_ingreso?.trim() || null, imei: values.imei || null, origen: values.origen && values.origen !== CLIENT_ORIGINS[0] ? values.origen : null, garantia_dias: values.garantia_dias === "Sin garantía" ? 0 : Number(values.garantia_dias || 30), garantia_condiciones: getE30Settings().warrantyTerms || DEFAULT_WARRANTY_TERMS, trabajo_realizado: values.trabajo_realizado || null };
         if (action === "create-order") {
           const result = await sb.rpc("e30_crear_orden", { p_orden: payload, p_sena: valid.sena, p_medio: Rules.PAYMENT_METHODS.includes(values.sena_medio) ? values.sena_medio : "Efectivo" });
           if (result.error) throw result.error;

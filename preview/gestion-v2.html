@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="theme-color" content="#101828">
   <title>Gestion30 · Sistema de gestión</title>
-  <link rel="stylesheet" href="assets/gestion-v2-dollar-prices.css?v=8">
+  <link rel="stylesheet" href="assets/gestion-v2-dollar-prices.css?v=9">
 <script>window.addEventListener("error",function(e){var p=document.querySelector("#loading-screen p");if(p)p.textContent="No se pudo iniciar Gestión: "+(e.message||"error al cargar un archivo");});window.addEventListener("unhandledrejection",function(e){var p=document.querySelector("#loading-screen p");var r=e.reason;if(p)p.textContent="Error al conectar: "+(r&&r.message?r.message:String(r||"error desconocido"));});</script>
   <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js" defer></script>
   <script>
@@ -31,7 +31,7 @@
     function ready() { return new Promise(function (resolve) { if (document.readyState !== "loading") resolve(); else document.addEventListener("DOMContentLoaded", resolve); }); }
     ready().then(function () { return library(0); })
       .then(function () { return load("assets/e30-gestion-domain.js?v=i30-1"); })
-      .then(function () { return load("assets/gestion-v2-dollar-prices.js?v=11"); })
+      .then(function () { return load("assets/gestion-v2-dollar-prices.js?v=12"); })
       .catch(function () {
         var text = document.querySelector("#loading-screen p"); if (!text) return;
         text.textContent = "No se pudo cargar el sistema. Revisá internet y volvé a intentar. ";
@@ -113,6 +113,7 @@ qz.security.setSignaturePromise(function(toSign){
             <article class="stat-card"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg>Listas para entregar</span><b id="home-ready">0</b></article>
           </div>
           <div class="dashboard-actions"><button class="button primary" id="home-new-order">＋ Nueva orden</button></div>
+          <div id="home-restock" class="panel home-restock" hidden><div class="home-restock-head"><h2>Para reponer</h2><button id="home-restock-send" class="button" type="button">Pedir por WhatsApp</button></div><div id="home-restock-list"></div></div>
           <div class="panel table-panel dashboard-recent"><div class="panel-heading"><div><h2>Órdenes recientes</h2><p class="muted">Equipos en curso y listos para entregar</p></div><button type="button" class="button" id="home-view-orders">Ver todas</button></div><div id="home-orders-list" class="orders-list"></div></div>
         </section>
         <section id="view-presupuestos" class="view" hidden>

@@ -1,0 +1,4 @@
+-- Aplicadas en producción el 2026-12-27 (historial completo en Supabase > Database > Migrations):
+--   archivar_accesorios_las_flores: copia en respaldo.stock_items_20261227; el código es único solo entre artículos activos.
+--   repuestos_en_ordenes: tabla orden_repuestos con RLS por dueño y funciones e30_agregar_repuesto / e30_quitar_repuesto.
+--     Del stock: baja la cantidad y suma el costo. Comprado: egreso en caja y suma el costo. Quitar revierte todo.

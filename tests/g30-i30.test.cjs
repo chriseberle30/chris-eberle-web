@@ -50,3 +50,7 @@ test("la pantalla de ingreso no permite crear cuentas", () => {
   assert.doesNotMatch(html, /signup-button/);
   assert.doesNotMatch(app, /auth\.signUp/);
 });
+
+test("un repuesto comprado no toca el stock y uno propio sí", () => {
+  assert.match(app, /p_item_id: buying \? null : Number\(values\.item_id\)/);
+});

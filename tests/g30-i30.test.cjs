@@ -41,3 +41,12 @@ test("la caja separa pesos y dólares", () => {
   assert.match(app, /moneda:values\.moneda==="USD"\?"USD":"ARS"/);
   assert.doesNotMatch(app, /\$\("#cash-income"\)\.textContent=money\(/);
 });
+
+test("los reportes no suman órdenes canceladas ni no reparables", () => {
+  assert.match(app, /const orders = [^\n]*!\["Cancelado", "No reparable"\]\.includes\(x\.estado\)/);
+});
+
+test("la pantalla de ingreso no permite crear cuentas", () => {
+  assert.doesNotMatch(html, /signup-button/);
+  assert.doesNotMatch(app, /auth\.signUp/);
+});

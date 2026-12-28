@@ -2123,3 +2123,19 @@ kbd{border:1px solid #dce3ed;border-bottom-width:2px;border-radius:6px;backgroun
 #view-inicio .dashboard-actions{display:grid!important;grid-template-columns:minmax(0,1fr)!important;justify-items:center!important;align-items:center!important;width:100%!important;text-align:center!important}
 #view-inicio .dashboard-actions>#home-new-order{grid-column:1!important;justify-self:center!important;display:flex!important;width:min(100%,420px)!important;max-width:420px!important;margin-left:auto!important;margin-right:auto!important;position:relative!important;left:0!important;transform:none!important;justify-content:center!important}
 @media(max-width:700px){#view-inicio .dashboard-actions{display:flex!important;justify-content:center!important}#view-inicio .dashboard-actions>#home-new-order{flex:0 1 420px!important;width:min(100%,420px)!important}}
+
+/* Reportes: cubrir el mes y origen de clientes */
+#view-reportes .table-panel+.table-panel{margin-top:16px}
+.month-goal,.origin-report{padding:16px 20px}
+.goal-figures{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.goal-figures small{display:block;font-size:12px;color:var(--muted)}
+.goal-figures b{font-size:18px;font-variant-numeric:tabular-nums}
+.goal-missing{color:#b42318}.goal-ok{color:#16805d}
+.goal-bar{height:8px;border-radius:4px;background:rgba(127,137,160,.25);margin:14px 0 10px;overflow:hidden}
+.goal-bar i{display:block;height:100%;background:var(--blue)}
+.origin-row{display:grid;grid-template-columns:1fr auto auto;gap:16px;padding:10px 0;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}
+.origin-row:last-child{border-bottom:0}
+.fixed-cost-row{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) 40px;gap:8px;margin:0 0 8px}
+.fixed-cost-row input{width:100%;min-width:0;height:44px;padding:0 12px;border:1px solid #dfe5ee;border-radius:11px;font:inherit;font-size:16px;background:transparent;color:inherit}
+@media(max-width:600px){.month-goal,.origin-report{padding:14px}.goal-figures{grid-template-columns:1fr 1fr}.goal-figures div:last-child{grid-column:1/-1}.goal-figures b{font-size:17px}}
+#fixed-cost-rows{margin-top:14px}

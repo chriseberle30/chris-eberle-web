@@ -14,6 +14,8 @@
   const orderMoney = (value, orderOrCurrency) => (typeof orderOrCurrency === "string" ? orderOrCurrency : orderOrCurrency?.moneda) === "USD" ? formatUSD(value) : money(value);
   const currencySums = (rows, getter) => rows.reduce((sum, row) => { const value = Number(getter(row)) || 0; if ((row?.moneda || "ARS") === "USD") sum.usd += value; else sum.ars += value; return sum; }, { ars: 0, usd: 0 });
   const formatCurrencySums = (sums) => `ARS ${money(sums.ars)} · USD ${formatUSD(sums.usd)}`;
+  // Caja: pesos y dólares se muestran por separado, nunca sumados.
+  const formatCashSums = (sums) => sums.usd ? `${money(sums.ars)} · ${formatUSD(sums.usd)}` : money(sums.ars);
   const formatOrderSums = (rows, getter) => formatCurrencySums(currencySums(rows, getter));
   const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]);
   const date = (value) => value ? new Date(value).toLocaleString("es-AR", { dateStyle: "short", timeStyle: "short", hour12: false }) : "—";
@@ -67,6 +69,20 @@
     if (error) throw error;
     return rows || [];
   }
+  // La búsqueda solo cambia lo que se lista; data.orders conserva todas las órdenes para totales, inicio y respaldo.
+  async function showOrders() {
+    const search = $("#order-search").value.trim();
+    const request = showOrders.request = (showOrders.request || 0) + 1;
+    const rows = await loadOrders({ search });
+    if (request !== showOrders.request) return;
+    if (search) {
+      const byId = new Map(data.orders.map((order) => [String(order.id), order]));
+      rows.forEach((order) => byId.set(String(order.id), order));
+      data.orders = [...byId.values()].sort((a, b) => Number(b.id) - Number(a.id));
+      data.orderRows = rows;
+    } else { data.orders = rows; data.orderRows = null; }
+    renderOrders(); renderStats();
+  }
   async function refresh() {
     try {
       refresh.last = Date.now(); setConnected("", "Actualizando…");
@@ -83,9 +99,10 @@
       if (clients.error) throw clients.error;
       if (prices.error) throw prices.error;
       if (cash.error) throw cash.error; if (stockItems.error) throw stockItems.error; if (sales.error) throw sales.error; if (claims.error) throw claims.error;
-      data.orders = orders; data.clients = clients.data || []; data.prices = prices.data || []; data.trash = trash;
+      data.orders = orders; data.orderRows = null; data.clients = clients.data || []; data.prices = prices.data || []; data.trash = trash;
       data.cash = cash.data || []; data.stockItems = stockItems.data || []; data.sales = sales.data || []; data.claims = claims.data || [];
       setConnected("ok", "Conectado"); renderCurrent(); renderStats(); renderHomePriceSearch($("#home-price-search")?.value || ""); updateBackupStatus(); renderDashboard(); renderCash(); renderStock(); renderSales(); renderClaims(); renderReports();
+      if ($("#order-search").value.trim()) await showOrders();
     } catch (error) {
       setConnected("bad", "Revisar configuración");
       const message = /clientes|schema cache|relation/i.test(error.message || "")
@@ -162,10 +179,31 @@
     const stamp = localStorage.getItem("e30_last_backup_download");
     label.textContent = stamp ? "Último respaldo descargado: " + new Date(stamp).toLocaleString("es-AR") : "Todavía no descargaste un respaldo desde este dispositivo";
   }
-  function downloadDataBackup() {
-    const backup = { app: "Gestion30 · i30 Moreno", version: 1, createdAt: new Date().toISOString(), data: {
-      clients: data.clients, orders: data.orders, prices: data.prices, trash: data.trash,
-      cash: data.cash, stockItems: data.stockItems, sales: data.sales, claims: data.claims
+  async function fetchAllRows(table, columns = "*") {
+    const rows = [];
+    for (;;) {
+      const { data: page, error } = await sb.from(table).select(columns).order("id", { ascending: true }).range(rows.length, rows.length + 499);
+      if (error) throw new Error(`${table}: ${error.message}`);
+      if (!page?.length) return rows;
+      rows.push(...page);
+    }
+  }
+  async function downloadDataBackup() {
+    const button = $("#home-backup"); button.disabled = true;
+    try { await createDataBackup(); }
+    catch (error) { notice("No se descargó el respaldo. " + (error.message || error), true); }
+    finally { button.disabled = false; }
+  }
+  // Lee todo desde la base, incluido el historial de E30. Si una tabla falla, no genera un respaldo incompleto.
+  async function createDataBackup() {
+    notice("Preparando respaldo completo…");
+    const [allOrders, clients, prices, cash, stockItems, sales, claims] = await Promise.all([
+      fetchAllRows("ordenes", "*,pagos(id,importe,medio,creado)"), fetchAllRows("clientes"), fetchAllRows("precios"),
+      fetchAllRows("caja_movimientos"), fetchAllRows("stock_items"), fetchAllRows("ventas", "*,venta_items(*)"), fetchAllRows("reclamos_garantia"),
+    ]);
+    const backup = { app: "Gestion30", version: 2, createdAt: new Date().toISOString(), data: {
+      clients, orders: allOrders.filter((order) => !order.borrada), prices, trash: allOrders.filter((order) => order.borrada),
+      cash, stockItems, sales, claims
     }};
     const blob = new Blob([JSON.stringify(backup, null, 2)], { type: "application/json" });
     const url = URL.createObjectURL(blob);
@@ -180,9 +218,9 @@
   function renderDashboard() {
     if (!$("#home-orders-list")) return;
     const today = new Date(); today.setHours(0,0,0,0);
-    const income = data.cash.filter(x => x.sucursal === "i30" && x.tipo === "Ingreso" && new Date(x.creado) >= today).reduce((sum,x) => sum + Number(x.importe || 0),0);
+    const income = data.cash.filter(x => x.sucursal === "i30" && x.tipo === "Ingreso" && new Date(x.creado) >= today);
     const active = data.orders.filter(x => x.negocio === "i30" && !["Entregado","No reparable","Cancelado"].includes(x.estado));
-    $("#home-income").textContent = money(income);
+    $("#home-income").textContent = formatCashSums(currencySums(income, x => x.importe));
     $("#home-active").textContent = active.length;
     $("#home-ready").textContent = active.filter(x => x.estado === "Listo").length;
     const recent = [...active].filter(order => order.negocio === "i30").sort((a,b) => new Date(b.creada || 0) - new Date(a.creada || 0)).slice(0,8);
@@ -217,7 +255,7 @@
     if (digits.length === 10) return digits.slice(0,2) + " " + digits.slice(2,6) + "-" + digits.slice(6);
     return digits;
   }
-  function renderOrders(rows = data.orders, target = "#orders-list") {
+  function renderOrders(rows = data.orderRows || data.orders, target = "#orders-list") {
     const branch = $("#branch-filter")?.value || "i30";
     const state = $("#state-filter")?.value || "";
     const filtered = rows.filter((order) => (!branch || order.negocio === branch) && (!state || order.estado === state));
@@ -302,7 +340,7 @@
     $("#new-order").hidden = view === "inicio" || view === "ordenes";
         $("#page-title").textContent = titles[view]; $(".sidebar").classList.remove("open"); $("#sidebar-backdrop").classList.remove("visible"); $("#menu-toggle").setAttribute("aria-expanded","false"); $("#menu-toggle").setAttribute("aria-label","Abrir menú"); $("#menu-toggle").textContent="☰";
     if (view === "inicio") renderDashboard();
-    if (view === "ordenes") loadOrders({ search: $("#order-search").value }).then((rows) => { data.orders = rows; renderOrders(rows); renderStats(); }).catch((error) => notice(error.message, true));
+    if (view === "ordenes") showOrders().catch((error) => notice(error.message, true));
     if (["caja","stock","ventas","garantias","reportes","costos"].includes(view)) refresh().catch((error) => notice(error.message,true));
   }
   function openClientForm(client = null) {
@@ -341,7 +379,7 @@
       <div class="field span-2"><label for="f-falla">Falla / trabajo solicitado *</label><textarea id="f-falla" name="falla" required>${esc(order?.falla || "")}</textarea><div class="fault-quick-picks" aria-label="Fall as frecuentes">${["Pantalla","Batería","No carga","Pin de carga","Cámara","Face ID","Audio","No enciende","Se reinicia","Software","Otro"].map(x=>`<button type="button" class="fault-chip" data-fault="${x}">${x}</button>`).join("")}</div></div>
       <div class="field span-2"><label for="f-estado_ingreso">Observaciones de recepción <span class="muted">· opcional</span></label><textarea id="f-estado_ingreso" name="estado_ingreso" placeholder="Golpes, rayas o accesorios que deja...">${esc(order?.estado_ingreso || "")}</textarea></div>
       ${!isEditing ? '<div class="field span-2 reception-photo-field"><label for="f-order-photo">Foto del equipo · opcional</label><input id="f-order-photo" name="order_photo" type="file" accept="image/*" capture="environment"><small>Se comprime antes de guardarse para ocupar poco espacio.</small></div>' : ""}
-      ${!isEditing ? formField("Seña inicial ($)", "sena", "0", "number", "span-2") : ""}
+      ${!isEditing ? formField("Seña inicial ($)", "sena", "0", "number") + selectField("Medio de la seña", "sena_medio", Rules.PAYMENT_METHODS, "Efectivo") : ""}
       <details class="order-advanced span-2">
         <summary>Datos adicionales <span>Opcionales</span></summary>
         <div class="form-grid">
@@ -495,7 +533,7 @@
         const valid = Rules.validateOrder({ ...values, sena: action === "create-order" ? values.sena : 0 });
         const payload = { cliente_id: tipo === "Particular" ? client.id : null, cliente: tipo === "Particular" ? client.nombre : values.gremio.trim(), telefono: tipo === "Particular" ? client.telefono : values.nuevo_telefono || null, negocio: valid.negocio, moneda: valid.moneda, tipo, gremio: tipo === "Gremio" ? values.gremio.trim() : null, marca: null, modelo: valid.modelo, falla: valid.falla, estado: values.estado || "Recibido", total: valid.total, notas: values.notas || null, estado_ingreso: values.estado_ingreso?.trim() || null, imei: values.imei || null, garantia_dias: values.garantia_dias === "Sin garantía" ? 0 : Number(values.garantia_dias || 30), garantia_condiciones: getE30Settings().warrantyTerms || "La garantía cubre el trabajo realizado y el repuesto instalado. No cubre golpes, humedad ni manipulación de terceros.", trabajo_realizado: values.trabajo_realizado || null };
         if (action === "create-order") {
-          const result = await sb.rpc("e30_crear_orden", { p_orden: payload, p_sena: valid.sena, p_medio: "Efectivo" });
+          const result = await sb.rpc("e30_crear_orden", { p_orden: payload, p_sena: valid.sena, p_medio: Rules.PAYMENT_METHODS.includes(values.sena_medio) ? values.sena_medio : "Efectivo" });
           if (result.error) throw result.error;
           data.lastCreatedOrderId = result.data;
            const receptionPhoto = $("#f-order-photo")?.files?.[0];
@@ -527,7 +565,7 @@
         const orderId=Number(values.orden_id.split(" · ")[0]);if(!orderId||!values.motivo?.trim())throw new Error("Elegí una orden y describí el motivo.");const payload={orden_id:orderId,motivo:values.motivo.trim(),estado:values.estado,diagnostico:values.diagnostico||null,resolucion:values.resolucion||null,actualizado:new Date().toISOString()};const q=form.dataset.id?sb.from("reclamos_garantia").update(payload).eq("id",form.dataset.id):sb.from("reclamos_garantia").insert(payload);const {error}=await q;if(error)throw error;notice("Reclamo guardado.");
       } else if(action==="save-cash"){
         const amount=Number(values.importe);if(!values.concepto?.trim()||!Number.isFinite(amount)||amount<=0)throw new Error("Completá concepto e importe válido.");
-        const {error}=await sb.from("caja_movimientos").insert({tipo:values.tipo,categoria:values.categoria||"General",concepto:values.concepto.trim(),importe:amount,medio:values.medio,sucursal:values.sucursal});if(error)throw error;notice("Movimiento de caja registrado.");
+        const {error}=await sb.from("caja_movimientos").insert({tipo:values.tipo,categoria:values.categoria||"General",concepto:values.concepto.trim(),importe:amount,moneda:values.moneda==="USD"?"USD":"ARS",medio:values.medio,sucursal:values.sucursal});if(error)throw error;notice("Movimiento de caja registrado.");
       } else if(action==="save-stock"){
         const payload={nombre:values.nombre.trim(),categoria:values.categoria||"Accesorios",sku:values.sku||null,cantidad:Number(values.cantidad),costo:Number(values.costo),precio:Number(values.precio),minimo:Number(values.minimo)};if(!payload.nombre||Object.values(payload).some(v=>typeof v==="number"&&(!Number.isFinite(v)||v<0)))throw new Error("Revisá nombre, cantidades y precios.");
         if(form.dataset.id){delete payload.cantidad;const {error}=await sb.from("stock_items").update(payload).eq("id",form.dataset.id);if(error)throw error;}else{const {data:item,error}=await sb.from("stock_items").insert(payload).select("id,cantidad,costo").single();if(error)throw error;if(Number(item.cantidad)>0){const {error:moveError}=await sb.from("stock_movimientos").insert({item_id:item.id,tipo:"Entrada",cantidad:item.cantidad,costo_unitario:item.costo,nota:"Stock inicial"});if(moveError)throw moveError;}}notice("Artículo guardado.");
@@ -812,7 +850,7 @@
     await printTicketWithQZ();
   }
   function monthStart(){const d=new Date();return new Date(d.getFullYear(),d.getMonth(),1);}
-  function renderCash(){if(!$("#cash-list"))return;const start=monthStart();const month=data.cash.filter(x=>x.sucursal==="i30"&&new Date(x.creado)>=start);const income=month.filter(x=>x.tipo==="Ingreso").reduce((a,x)=>a+Number(x.importe),0);const expense=month.filter(x=>x.tipo==="Egreso").reduce((a,x)=>a+Number(x.importe),0);$("#cash-income").textContent=money(income);$("#cash-expense").textContent=money(expense);$("#cash-net").textContent=money(income-expense);const branch=$("#cash-branch")?.value||"i30";const rows=data.cash.filter(x=>!branch||x.sucursal===branch);$("#cash-list").innerHTML=rows.map(x=>"<article class=\"order-row cash-row\"><div class=\"row-main\"><b>"+esc(x.concepto)+"</b><small>"+date(x.creado)+" · "+esc(x.categoria)+" · "+esc(x.medio)+"</small></div><span class=\"branch-pill\">"+esc(x.sucursal)+"</span><b class=\"money\" style=\"color:"+(x.tipo==="Ingreso"?"#16805d":"#b42318")+"\">"+(x.tipo==="Ingreso"?"+":"−")+money(x.importe)+"</b></article>").join("")||"<div class=\"empty-state\">Todavía no hay movimientos de caja.</div>";}
+  function renderCash(){if(!$("#cash-list"))return;const start=monthStart();const month=data.cash.filter(x=>x.sucursal==="i30"&&new Date(x.creado)>=start);const income=currencySums(month.filter(x=>x.tipo==="Ingreso"),x=>x.importe);const expense=currencySums(month.filter(x=>x.tipo==="Egreso"),x=>x.importe);$("#cash-income").textContent=formatCashSums(income);$("#cash-expense").textContent=formatCashSums(expense);$("#cash-net").textContent=formatCashSums({ars:income.ars-expense.ars,usd:income.usd-expense.usd});const branch=$("#cash-branch")?.value||"i30";const rows=data.cash.filter(x=>!branch||x.sucursal===branch);$("#cash-list").innerHTML=rows.map(x=>"<article class=\"order-row cash-row\"><div class=\"row-main\"><b>"+esc(x.concepto)+"</b><small>"+date(x.creado)+" · "+esc(x.categoria)+" · "+esc(x.medio)+"</small></div><span class=\"branch-pill\">"+esc(x.sucursal)+"</span><b class=\"money\" style=\"color:"+(x.tipo==="Ingreso"?"#16805d":"#b42318")+"\">"+(x.tipo==="Ingreso"?"+":"−")+orderMoney(x.importe,x)+"</b></article>").join("")||"<div class=\"empty-state\">Todavía no hay movimientos de caja.</div>";}
   function renderStock(search=""){
     if(!$("#stock-list"))return;
     const q=search.toLocaleLowerCase("es-AR").trim();
@@ -860,7 +898,7 @@
   }
 
   function renderSales(){if(!$("#sales-list"))return;const start=monthStart();const rows=data.sales.filter(x=>x.sucursal==="i30"&&new Date(x.creado)>=start);$("#sales-total").textContent=money(rows.reduce((a,x)=>a+Number(x.total),0));$("#sales-units").textContent=rows.reduce((a,x)=>a+(x.venta_items||[]).reduce((n,i)=>n+Number(i.cantidad),0),0);$("#sales-margin").textContent=money(rows.reduce((a,x)=>a+Number(x.total)-Number(x.costo_total),0));$("#sales-list").innerHTML=data.sales.filter(x=>x.sucursal==="i30").map(x=>"<article class=\"order-row sales-row\"><div class=\"row-main\"><b>Venta #"+x.id+" · "+esc(x.concepto||"Venta")+"</b><small>"+date(x.creado)+" · "+esc(x.cliente||"Consumidor final")+" · "+esc(x.medio)+"</small></div><span class=\"branch-pill\">"+esc(x.sucursal)+"</span><b class=\"money\">"+orderMoney(x.total, x)+"</b><button class=\"button button-small\" type=\"button\" data-sale-ticket=\""+x.id+"\">Imprimir ticket</button></article>").join("")||"<div class=\"empty-state\">Todavía no hay ventas.</div>";}
-  function openCashForm(){const body="<div class=\"form-grid\">"+selectField("Tipo","tipo",["Egreso","Ingreso"],"Egreso")+selectField("Sucursal","sucursal",Rules.BRANCHES,"i30")+formField("Categoría","categoria","Gastos del local")+selectField("Medio","medio",Rules.PAYMENT_METHODS,"Efectivo")+formField("Concepto *","concepto")+formField("Importe *","importe","","number")+"</div>";openModal("Registrar movimiento","CAJA",body,actionButtons("Cancelar","Guardar movimiento"));$("#modal-form").dataset.action="save-cash";}
+  function openCashForm(){const body="<div class=\"form-grid\">"+selectField("Tipo","tipo",["Egreso","Ingreso"],"Egreso")+selectField("Sucursal","sucursal",Rules.BRANCHES,"i30")+formField("Categoría","categoria","Gastos del local")+selectField("Medio","medio",Rules.PAYMENT_METHODS,"Efectivo")+selectField("Moneda","moneda",["ARS","USD"],"ARS")+formField("Importe *","importe","","number")+formField("Concepto *","concepto","","text","span-2")+"</div>";openModal("Registrar movimiento","CAJA",body,actionButtons("Cancelar","Guardar movimiento"));$("#modal-form").dataset.action="save-cash";}
   function openStockForm(item=null){const body="<div class=\"form-grid\">"+formField("Nombre *","nombre",item?.nombre||"")+formField("Categoría","categoria",item?.categoria||"Accesorios")+formField("SKU / código de barras","sku",item?.sku||"")+formField("Cantidad inicial","cantidad",item?.cantidad??0,"number")+formField("Costo unitario","costo",item?.costo??0,"number")+formField("Precio de venta","precio",item?.precio??0,"number")+formField("Stock mínimo","minimo",item?.minimo??0,"number")+"</div>";openModal(item?"Editar artículo":"Nuevo artículo","INVENTARIO",body,actionButtons());$("#modal-form").dataset.action="save-stock";$("#modal-form").dataset.id=item?.id||"";const sku=$("#f-sku");const scan=document.createElement("button");scan.type="button";scan.className="button";scan.textContent="Escanear código de barras";scan.addEventListener("click",startStockBarcodeScanner);sku.parentElement.appendChild(scan);}
   async function startStockBarcodeScanner(){
     let scanner=null;let closed=false;
@@ -1027,7 +1065,7 @@
       else if(target.dataset.stockEdit)openStockForm(data.stockItems.find(x=>String(x.id)===target.dataset.stockEdit));
       else if(target.dataset.claimEdit)openClaimForm(data.claims.find(x=>String(x.id)===target.dataset.claimEdit));
     });
-    const queryOrders = () => { clearTimeout(data.queryTimer); data.queryTimer = setTimeout(async () => { try { const rows = await loadOrders({ search: $("#order-search").value }); data.orders = rows; renderOrders(rows); renderStats(); } catch (error) { notice(error.message, true); } }, 250); };
+    const queryOrders = () => { clearTimeout(data.queryTimer); data.queryTimer = setTimeout(async () => { try { await showOrders(); } catch (error) { notice(error.message, true); } }, 250); };
     $("#order-search").addEventListener("input", queryOrders); $("#branch-filter").addEventListener("change", () => renderOrders());
     $("#state-filter").addEventListener("change", () => renderOrders());
     $("#client-search").addEventListener("input", (event) => renderClients(event.target.value));

@@ -59,3 +59,8 @@ test("al entregar se ofrece el mensaje y a gremio no se le pide reseña", () => 
   assert.match(app, /if \(justDelivered\) openDeliveryMessage/);
   assert.match(app, /!guild && link \?/);
 });
+
+test("el comprobante no se contradice sobre la garantía", () => {
+  assert.doesNotMatch(app, /cubre solo el trabajo realizado/);
+  assert.match(app, /Documento no válido como factura/);
+});

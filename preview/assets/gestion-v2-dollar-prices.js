@@ -845,7 +845,7 @@
       try {
         const printer = await qz.printers.find("XP-80");
         if (!printer) throw new Error("No se encontró la XP-80.");
-        const config = qz.configs.create(printer, { margins: 0, jobName: job.job_name || "E30 comprobante" });
+        const config = qz.configs.create(printer, { margins: 0, jobName: job.job_name || "i30 comprobante" });
         await qz.print(config, [{ type: "html", format: "plain", data: job.payload }]);
         await qz.print(config, [{ type: "raw", format: "command", flavor: "plain", data: "\x1B" + "d" + "\x07" }]);
         await qz.print(config, [{ type: "raw", format: "command", flavor: "plain", data: "\x1D" + "V" + "\x00" }]);
@@ -895,7 +895,7 @@
           body { font:10.5px/1.32 Arial,Helvetica,sans-serif; }
           .ticket { width:100%; max-width:70mm; padding:0 1mm; color:#000; font-family:Arial,Helvetica,sans-serif; }
           .ticket-brand { text-align:center; font-size:15px; line-height:1.2; font-weight:800; margin:0 0 2px; }
-          .ticket-address { text-align:center; font-size:10px; margin:0 0 6px; }
+          .ticket-address { text-align:center; font-size:10.5px; margin:0 0 2px; }
           .ticket-kind { text-align:center; font-size:11px; font-weight:800; letter-spacing:.7px; border-top:2px solid #000; border-bottom:1px solid #000; padding:5px 0; margin:6px 0; }
           .ticket-order { text-align:center; font-size:23px; line-height:1.1; font-weight:900; margin:7px 0 2px; }
           .ticket-date { text-align:center; font-size:10px; margin:0 0 7px; }
@@ -910,11 +910,12 @@
           .ticket-money-row strong { display:block; min-width:0; max-width:100%; text-align:right; white-space:nowrap; font-size:10px; font-variant-numeric:tabular-nums; }
           .ticket-balance { font-size:12px; font-weight:800; border-top:1px dashed #000; margin-top:3px; padding-top:4px; }
           .ticket-balance strong { font-size:12px; }
+          .ticket-balance:first-child { border-top:0; margin-top:0; padding-top:2px; }
           .ticket-terms { font-size:9.5px; line-height:1.25; overflow-wrap:anywhere; margin:0 0 3px; }
-          .ticket-terms-list { margin:2px 0 0; padding-left:13px; font-size:8.5px; line-height:1.22; }
+          .ticket-terms-list { margin:3px 0 0; padding-left:14px; font-size:9px; line-height:1.25; }
           .ticket-terms-list li { margin:0 0 2px; padding-left:1px; }
           .ticket-sign { margin-top:10px; text-align:center; font-size:9px; }
-          .ticket-sign-line { border-top:1px solid #000; width:72%; margin:12px auto 3px; }
+          .ticket-sign-line { border-top:1px solid #000; width:72%; margin:44px auto 3px; }
           .ticket-thanks { text-align:center; font-size:9px; margin:8px 0 0; }
           .ticket-tracking { text-align:center; margin:8px 0 2px; padding:2mm 0 0; }
           .ticket-tracking img { display:block; width:25mm; height:25mm; margin:3px auto; image-rendering:pixelated; background:#fff; padding:1mm; }
@@ -923,7 +924,7 @@
       const doc = "<html><head><meta charset='utf-8'>" + styles + "</head><body>" + ticket + "</body></html>";
 
       if (isMobilePrintClient()) {
-        const { error } = await sb.from("print_jobs").insert({ payload: doc, job_name: "E30 comprobante" });
+        const { error } = await sb.from("print_jobs").insert({ payload: doc, job_name: "i30 comprobante" });
         if (error) throw error;
         notice("Comprobante enviado a la notebook. Se imprimirá automáticamente.", false);
         return;
@@ -933,7 +934,7 @@
       if (!qz.websocket.isActive()) await qz.websocket.connect();
       const printer = await qz.printers.find("XP-80");
       if (!printer) throw new Error("No se encontró la impresora XP-80.");
-      const config = qz.configs.create(printer, { margins: 0, jobName: "E30 Comprobante" });
+      const config = qz.configs.create(printer, { margins: 0, jobName: "i30 comprobante" });
       await qz.print(config, [{ type: "html", format: "plain", data: doc }]);
       await qz.print(config, [{ type: "raw", format: "command", flavor: "plain", data: "\x1B" + "d" + "\x07" }]);
       await qz.print(config, [{ type: "raw", format: "command", flavor: "plain", data: "\x1D" + "V" + "\x00" }]);
@@ -952,6 +953,10 @@
     $("#ticket-output-print").addEventListener("click", () => { closeModal(); printTicket(orderId, type, "printer"); });
   }
 
+  function ticketHeader(address, phone, social) {
+    const contact = [phone ? formatPhone(phone) : "", social || ""].filter(Boolean).join(" · ");
+    return [address, contact].filter(Boolean).map((line, i, all) => `<p class="ticket-address${i === all.length - 1 ? " ticket-address-last" : ""}">${esc(line)}</p>`).join("");
+  }
   async function printTicket(orderId, type = "recepcion", output = "printer") {
     let order = data.orders.find((row) => String(row.id) === String(orderId)) || data.trash.find((row) => String(row.id) === String(orderId));
     if (!order) {
@@ -972,19 +977,25 @@
     const branchSocial = order.negocio === "i30" ? settings.i30Social : settings.e30Social;
     const warrantyDays = order.garantia_dias == null ? 30 : Number(order.garantia_dias);
     const warrantyEnd = order.entregada && warrantyDays > 0
-      ? new Date(new Date(order.entregada).getTime() + warrantyDays * 86400000).toLocaleDateString("es-AR") : "";
+      ? new Date(new Date(order.entregada).getTime() + warrantyDays * 86400000).toLocaleDateString("es-AR", { day: "2-digit", month: "2-digit", year: "numeric" }) : "";
     const isDelivery = type === "entrega";
     const fault = isDelivery ? (order.trabajo_realizado || order.falla || "") : (order.falla || "");
-    const terms = [warrantyDays === 0 ? "Trabajo sin garantía." : `Garantía: ${warrantyDays} días.`, order.garantia_condiciones || ""].filter(Boolean).join(" ");
-    const standardTerms = [
+    const terms = [warrantyDays === 0 ? "Trabajo sin garantía." : `Garantía: ${warrantyDays} días${isDelivery ? "" : " desde la entrega"}.`, order.garantia_condiciones || ""].filter(Boolean).join(" ");
+    // En la entrega ya no van las condiciones de retiro y diagnóstico: quedaron en el comprobante de recepción.
+    const standardTerms = isDelivery ? [
+      "La garantía no cubre fallas ajenas a la reparación.",
+      "Para hacer uso de la garantía, presentá este comprobante o tu número de orden.",
+      "No nos responsabilizamos por pérdida de datos."
+    ] : [
       "Este comprobante es el único válido para retirar el equipo.",
       "Pasados 30 días desde el aviso de reparación lista, podrá cobrarse estadía. A los 90 días, podrán iniciarse acciones legales para cubrir gastos.",
       "El diagnóstico puede requerir desarme. Golpes o líquidos pueden ocasionar otras fallas.",
-      "La garantía cubre solo el trabajo realizado; no cubre fallas ajenas a la reparación.",
+      "La garantía no cubre fallas ajenas a la reparación.",
       "El cliente declara ser propietario del equipo y autoriza su revisión y reparación.",
       "No nos responsabilizamos por pérdida de datos. Se recomienda hacer una copia de seguridad antes de intervenir."
     ];
     const trackingUrl = order.tracking_token ? (() => { const u = new URL("seguimiento.html", location.href); u.searchParams.set("t", order.tracking_token); return u.href; })() : "";
+    const qrUrl = isDelivery ? (order.tipo === "Gremio" ? "" : data.settings.i30Review || "") : trackingUrl;
     const marcaEquipo = String(order.marca || "").trim();
     const modeloEquipo = String(order.modelo || "").trim();
     const marcaYaIncluida = marcaEquipo && modeloEquipo.toLocaleLowerCase("es-AR").startsWith(marcaEquipo.toLocaleLowerCase("es-AR"));
@@ -992,41 +1003,41 @@
     const orderDate = date(isDelivery ? (order.entregada || new Date().toISOString()) : order.creada);
     $("#print-area").innerHTML = `<div class="ticket">
       <div class="ticket-brand">${esc(output === "pdf" && order.negocio === "i30" ? "i30 | iPhone Service" : brand)}</div>
-      ${address ? `<p class="ticket-address">${esc(address)}</p>` : ""}
-      ${branchPhone ? `<p class="ticket-address">Tel. ${esc(branchPhone)}</p>` : ""}
-      ${branchSocial ? `<p class="ticket-address">${esc(branchSocial)}</p>` : ""}
+      ${ticketHeader(address, branchPhone, branchSocial)}
       <div class="ticket-kind">${isDelivery ? "COMPROBANTE DE ENTREGA" : "COMPROBANTE DE RECEPCIÓN"}</div>
       <div class="ticket-order">ORDEN #${esc(order.id)}</div>
       ${orderDate ? `<p class="ticket-date">${isDelivery ? "Fecha de entrega" : "Fecha de recepción"}: ${orderDate}</p>` : ""}
       <hr class="ticket-rule">
-      ${client || phone ? `<section class="ticket-section"><span class="ticket-label">CLIENTE</span>${client ? `<p class="ticket-value">${esc(client)}</p>` : ""}${phone ? `<p class="ticket-value ticket-sub">Tel. ${esc(phone)}</p>` : ""}</section>` : ""}
+      ${client || phone ? `<section class="ticket-section"><span class="ticket-label">CLIENTE</span>${client ? `<p class="ticket-value">${esc(client)}</p>` : ""}${phone ? `<p class="ticket-value ticket-sub">Tel. ${esc(formatPhone(phone))}</p>` : ""}</section>` : ""}
       ${equipo || order.imei ? `<section class="ticket-section"><span class="ticket-label">EQUIPO</span>${equipo ? `<p class="ticket-value">${esc(equipo)}</p>` : ""}${order.imei ? `<p class="ticket-value ticket-sub">IMEI: ${esc(order.imei)}</p>` : ""}</section>` : ""}
       ${!isDelivery && order.estado_ingreso ? `<section class="ticket-section"><span class="ticket-label">ESTADO DE INGRESO</span><p class="ticket-value">${esc(order.estado_ingreso)}</p></section>` : ""}
       ${fault ? `<section class="ticket-section"><span class="ticket-label">${isDelivery ? "TRABAJO REALIZADO" : "FALLA INFORMADA"}</span><p class="ticket-value">${esc(fault)}</p></section>` : ""}
       <hr class="ticket-rule">
       <span class="ticket-label">RESUMEN DE CUENTA</span>
-      <div class="ticket-money">
+      ${Number(order.total || 0) > 0 ? `<div class="ticket-money">
         <div class="ticket-money-row"><span>Total</span><strong>${orderMoney(order.total, order)}</strong></div>
-        <div class="ticket-money-row"><span>Pagado / seña</span><strong>${orderMoney(paid, order)}</strong></div>
-        <div class="ticket-money-row ticket-balance"><span>Saldo</span><strong>${orderMoney(due, order)}</strong></div>
-      </div>
+        ${paid > 0 ? `<div class="ticket-money-row"><span>${isDelivery ? "Pagado" : "Seña"}</span><strong>${orderMoney(paid, order)}</strong></div>` : ""}
+        <div class="ticket-money-row ticket-balance"><span>${due > 0 ? "Saldo" : "PAGADO"}</span><strong>${due > 0 ? orderMoney(due, order) : orderMoney(paid, order)}</strong></div>
+      </div>` : `<div class="ticket-money"><div class="ticket-money-row ticket-balance"><span>${isDelivery ? "Sin cargo" : "A presupuestar"}</span><strong></strong></div></div>`}
       <section class="ticket-section"><span class="ticket-label">GARANTÍA Y CONDICIONES</span>
         <p class="ticket-terms">${esc(terms)}${isDelivery && warrantyEnd ? `<br><strong>Vencimiento de garantía: ${warrantyEnd}</strong>` : ""}</p>
         <ol class="ticket-terms-list">${standardTerms.map((term) => `<li>${esc(term)}</li>`).join("")}</ol>
       </section>
       <div class="ticket-sign"><div class="ticket-sign-line"></div>Firma y aclaración de conformidad</div>
-      ${trackingUrl ? `<hr class="ticket-rule"><div class="ticket-tracking"><div id="tracking-qr"></div><b>SEGUIMIENTO ONLINE</b><small>Escaneá para consultar el estado de tu equipo</small></div>` : ""}
-      <p class="ticket-thanks">Gracias por confiar en ${esc(order.negocio || brand)}.</p>
+      ${qrUrl ? `<hr class="ticket-rule"><div class="ticket-tracking"><div id="tracking-qr"></div><b>${isDelivery ? "¿NOS DEJÁS TU OPINIÓN?" : "SEGUIMIENTO ONLINE"}</b><small>${isDelivery ? "Escaneá y contanos en Google cómo te fue" : "Escaneá para consultar el estado de tu equipo"}</small></div>` : ""}
+      <p class="ticket-thanks">Gracias por confiar en ${esc(order.negocio || brand)}.<br>Documento no válido como factura.</p>
     </div>`;
-    if (trackingUrl && window.QRCode) {
-      new QRCode($("#tracking-qr"), { text: trackingUrl, width: 120, height: 120, correctLevel: QRCode.CorrectLevel.L });
+    if (qrUrl && window.QRCode) {
+      new QRCode($("#tracking-qr"), { text: qrUrl, width: 120, height: 120, correctLevel: QRCode.CorrectLevel.L });
       await new Promise((resolve) => setTimeout(resolve, 300));
     }
     if (output === "pdf") {
       const printArea = $("#print-area");
       printArea.classList.add("pdf-mode");
       document.body.classList.add("pdf-ticket-mode");
+      const pageTitle = document.title; document.title = `Orden ${order.id} - ${isDelivery ? "Entrega" : "Recepcion"} - i30`; // nombre del PDF al compartirlo
       const cleanupPdfMode = () => {
+        document.title = pageTitle;
         printArea.classList.remove("pdf-mode");
         document.body.classList.remove("pdf-ticket-mode");
       };
@@ -1069,17 +1080,17 @@
     const total = Number(sale.total || 0);
     $("#print-area").innerHTML = `<div class="ticket">
       <div class="ticket-brand">${esc(brand)}</div>
+      ${ticketHeader(getE30Settings().i30Address, getE30Settings().i30Phone, getE30Settings().i30Social)}
       <div class="ticket-kind">COMPROBANTE DE VENTA</div>
       <div class="ticket-order">VENTA #${esc(sale.id)}</div>
       <p class="ticket-date">${date(sale.creado)}</p>
       <hr class="ticket-rule">
       <section class="ticket-section"><span class="ticket-label">CLIENTE</span><p class="ticket-value">${esc(customer)}</p></section>
-      <section class="ticket-section"><span class="ticket-label">SUCURSAL</span><p class="ticket-value">${esc(sale.sucursal || "i30")}</p></section>
       <hr class="ticket-rule">
       <span class="ticket-label">DETALLE</span>
       ${items || `<p class="ticket-value">${esc(sale.concepto || "Venta")}</p>`}
       <div class="ticket-money"><div class="ticket-money-row"><span>Medio de pago</span><strong>${esc(sale.medio || "—")}</strong></div><div class="ticket-money-row ticket-balance"><span>TOTAL</span><strong>${money(total)}</strong></div></div>
-      <p class="ticket-thanks">Gracias por tu compra.</p>
+      <p class="ticket-thanks">Gracias por tu compra.<br>Documento no válido como factura.</p>
     </div>`;
     await printTicketWithQZ();
   }

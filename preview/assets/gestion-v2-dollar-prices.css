@@ -1350,17 +1350,17 @@ body.theme-dark .view .filter-chip.active { background:#243d68!important;color:#
   @page { size:A4 portrait; margin:8mm 10mm; }
   body.pdf-ticket-mode > #print-area.pdf-mode,
   body.pdf-ticket-mode > #print-area.pdf-mode .ticket {
-    font-size:8.2pt!important;
+    font-size:9.7pt!important;
     line-height:1.18!important;
   }
   body.pdf-ticket-mode > #print-area.pdf-mode .ticket-brand {
-    font-size:16pt!important;
+    font-size:18.9pt!important;
     line-height:1.05!important;
     padding:8px 13px 4px!important;
     border-radius:6px 6px 0 0!important;
   }
   body.pdf-ticket-mode > #print-area.pdf-mode .ticket-address {
-    font-size:7.2pt!important;
+    font-size:8.5pt!important;
     line-height:1.1!important;
     padding:0 13px 2px!important;
   }
@@ -1368,16 +1368,16 @@ body.theme-dark .view .filter-chip.active { background:#243d68!important;color:#
     padding-bottom:7px!important;
   }
   body.pdf-ticket-mode > #print-area.pdf-mode .ticket-kind {
-    font-size:7.5pt!important;
+    font-size:8.8pt!important;
     padding:5px 9px!important;
     margin:7px 0 5px!important;
   }
   body.pdf-ticket-mode > #print-area.pdf-mode .ticket-order {
-    font-size:20pt!important;
+    font-size:23.6pt!important;
     margin:4px 0 1px!important;
   }
   body.pdf-ticket-mode > #print-area.pdf-mode .ticket-date {
-    font-size:7.2pt!important;
+    font-size:8.5pt!important;
     margin:0 0 6px!important;
   }
   body.pdf-ticket-mode > #print-area.pdf-mode .ticket-rule {
@@ -1389,15 +1389,15 @@ body.theme-dark .view .filter-chip.active { background:#243d68!important;color:#
     border-radius:5px!important;
   }
   body.pdf-ticket-mode > #print-area.pdf-mode .ticket-label {
-    font-size:6.8pt!important;
+    font-size:8.0pt!important;
     margin-bottom:2px!important;
   }
   body.pdf-ticket-mode > #print-area.pdf-mode .ticket-value {
-    font-size:8.2pt!important;
+    font-size:9.7pt!important;
     line-height:1.18!important;
   }
   body.pdf-ticket-mode > #print-area.pdf-mode .ticket-sub {
-    font-size:7.2pt!important;
+    font-size:8.5pt!important;
   }
   body.pdf-ticket-mode > #print-area.pdf-mode .ticket-money {
     padding:4px 8px!important;
@@ -1405,27 +1405,27 @@ body.theme-dark .view .filter-chip.active { background:#243d68!important;color:#
     border-radius:5px!important;
   }
   body.pdf-ticket-mode > #print-area.pdf-mode .ticket-money-row {
-    font-size:8pt!important;
+    font-size:9.4pt!important;
     padding:2px 0!important;
   }
   body.pdf-ticket-mode > #print-area.pdf-mode .ticket-money-row strong {
-    font-size:8pt!important;
+    font-size:9.4pt!important;
   }
   body.pdf-ticket-mode > #print-area.pdf-mode .ticket-balance {
-    font-size:9.5pt!important;
+    font-size:11.2pt!important;
     margin-top:2px!important;
     padding-top:4px!important;
   }
   body.pdf-ticket-mode > #print-area.pdf-mode .ticket-balance strong {
-    font-size:10pt!important;
+    font-size:11.8pt!important;
   }
   body.pdf-ticket-mode > #print-area.pdf-mode .ticket-terms {
-    font-size:6.9pt!important;
+    font-size:8.1pt!important;
     line-height:1.12!important;
     margin-bottom:2px!important;
   }
   body.pdf-ticket-mode > #print-area.pdf-mode .ticket-terms-list {
-    font-size:6.5pt!important;
+    font-size:7.7pt!important;
     line-height:1.12!important;
     padding-left:14px!important;
     margin:2px 0!important;
@@ -1435,7 +1435,7 @@ body.theme-dark .view .filter-chip.active { background:#243d68!important;color:#
     margin:0 0 1px!important;
   }
   body.pdf-ticket-mode > #print-area.pdf-mode .ticket-sign {
-    font-size:7pt!important;
+    font-size:8.3pt!important;
     margin:8px auto 4px!important;
   }
   body.pdf-ticket-mode > #print-area.pdf-mode .ticket-sign-line {
@@ -1452,14 +1452,14 @@ body.theme-dark .view .filter-chip.active { background:#243d68!important;color:#
     margin:1px auto!important;
   }
   body.pdf-ticket-mode > #print-area.pdf-mode .ticket-tracking b {
-    font-size:7pt!important;
+    font-size:8.3pt!important;
     margin-top:2px!important;
   }
   body.pdf-ticket-mode > #print-area.pdf-mode .ticket-tracking small {
-    font-size:6.5pt!important;
+    font-size:7.7pt!important;
   }
   body.pdf-ticket-mode > #print-area.pdf-mode .ticket-thanks {
-    font-size:7pt!important;
+    font-size:8.3pt!important;
     margin:5px 0 0!important;
   }
 }
@@ -2205,3 +2205,10 @@ body.theme-dark .client-known{color:#5fd0a5}
 .delivery-warning{margin:0 0 8px;color:#b42318;font-weight:650;font-size:14px}
 body.theme-dark .delivery-warning{color:#ff9a8f}
 .field textarea.delivery-text{min-height:300px;font-size:16px;line-height:1.45}
+
+@media print {
+  body.pdf-ticket-mode > #print-area.pdf-mode .ticket-address { padding-top:3px!important; margin-top:-1px!important; }
+  body.pdf-ticket-mode > #print-area.pdf-mode .ticket-balance:first-child { border-top:0!important; margin-top:0!important; padding-top:0!important; }
+  body.pdf-ticket-mode > #print-area.pdf-mode .ticket-address-last { padding-bottom:9px!important; border-radius:0 0 6px 6px!important; }
+  body.pdf-ticket-mode > #print-area.pdf-mode .ticket-sign-line { margin-top:48px!important; }
+}

@@ -54,3 +54,8 @@ test("la pantalla de ingreso no permite crear cuentas", () => {
 test("un repuesto comprado no toca el stock y uno propio sí", () => {
   assert.match(app, /p_item_id: buying \? null : Number\(values\.item_id\)/);
 });
+
+test("al entregar se ofrece el mensaje y a gremio no se le pide reseña", () => {
+  assert.match(app, /if \(justDelivered\) openDeliveryMessage/);
+  assert.match(app, /!guild && link \?/);
+});

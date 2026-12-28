@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="theme-color" content="#101828">
   <title>Gestion30 · Sistema de gestión</title>
-  <link rel="stylesheet" href="assets/gestion-v2-dollar-prices.css?v=9">
+  <link rel="stylesheet" href="assets/gestion-v2-dollar-prices.css?v=10">
 <script>window.addEventListener("error",function(e){var p=document.querySelector("#loading-screen p");if(p)p.textContent="No se pudo iniciar Gestión: "+(e.message||"error al cargar un archivo");});window.addEventListener("unhandledrejection",function(e){var p=document.querySelector("#loading-screen p");var r=e.reason;if(p)p.textContent="Error al conectar: "+(r&&r.message?r.message:String(r||"error desconocido"));});</script>
   <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js" defer></script>
   <script>
@@ -31,7 +31,7 @@
     function ready() { return new Promise(function (resolve) { if (document.readyState !== "loading") resolve(); else document.addEventListener("DOMContentLoaded", resolve); }); }
     ready().then(function () { return library(0); })
       .then(function () { return load("assets/e30-gestion-domain.js?v=i30-1"); })
-      .then(function () { return load("assets/gestion-v2-dollar-prices.js?v=12"); })
+      .then(function () { return load("assets/gestion-v2-dollar-prices.js?v=13"); })
       .catch(function () {
         var text = document.querySelector("#loading-screen p"); if (!text) return;
         text.textContent = "No se pudo cargar el sistema. Revisá internet y volvé a intentar. ";

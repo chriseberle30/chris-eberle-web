@@ -2201,3 +2201,7 @@ body.theme-dark .client-known{color:#5fd0a5}
 .home-restock-head{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:6px}
 .home-restock-head h2{margin:0;font-size:16px}
 #home-restock-list .home-stock-row:last-child{border-bottom:0}
+
+.delivery-warning{margin:0 0 8px;color:#b42318;font-weight:650;font-size:14px}
+body.theme-dark .delivery-warning{color:#ff9a8f}
+.field textarea.delivery-text{min-height:300px;font-size:16px;line-height:1.45}

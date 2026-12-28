@@ -260,15 +260,34 @@
     if (phone.startsWith("54") && !phone.startsWith("549")) return "549" + phone.slice(2);
     return phone;
   }
-  function askForReview(order) {
-    const link = data.settings.i30Review;
-    if (!link) return notice("Primero pegá el link de reseñas de Google en Configuración.", true);
-    const phone = whatsappPhone(order);
-    if (!phone) return notice("Esta orden no tiene un teléfono de contacto cargado.", true);
-    const name = String(order.clientes?.nombre || order.cliente || "").trim().split(/\s+/)[0];
-    const message = `Hola${name ? " " + name : ""}, ¿cómo anda el ${order.modelo || "equipo"}? Si tenés un minuto, nos ayuda mucho que cuentes tu experiencia en Google:\n${link}\n¡Gracias! i30`;
-    window.open(`https://wa.me/${phone}?text=${encodeURIComponent(message)}`, "_blank", "noopener");
+  function deliveryMessage(order) {
+    const guild = order.tipo === "Gremio"; const link = data.settings.i30Review;
+    const name = guild ? String(order.gremio || order.cliente || "").trim() : String(order.clientes?.nombre || order.cliente || "").trim().split(/\s+/)[0];
+    const days = order.garantia_dias == null ? 30 : Number(order.garantia_dias);
+    const from = new Date(order.entregada || Date.now()); const until = new Date(from.getFullYear(), from.getMonth(), from.getDate() + days);
+    const day = (value) => value.toLocaleDateString("es-AR", { day: "2-digit", month: "2-digit", year: "numeric" });
+    const start = day(from) === day(new Date()) ? "Desde hoy corren" : `Desde el ${day(from)} corren`;
+    return [
+      `Hola${name ? " " + name : ""}, gracias por confiar en i30.`,
+      `Retiraste: ${order.modelo || "tu equipo"} (orden #${order.id}).${days > 0 ? `\n${start} los ${days} días de garantía. Vence el ${day(until)}.${order.garantia_condiciones ? `\n${order.garantia_condiciones}` : ""}` : ""}`,
+      !guild && link ? `¿Nos contás cómo te fue en Google? Nos ayuda mucho:\n${link}` : "",
+      "Cualquier cosa, escribinos por acá.\ni30 | Chris Eberle",
+    ].filter(Boolean).join("\n\n");
   }
+  function openDeliveryMessage(orderId) {
+    const order = data.orders.find((x) => String(x.id) === String(orderId)) || (String(data.currentOrder?.id) === String(orderId) ? data.currentOrder : null); if (!order) return;
+    const due = Rules.balance(order); const phone = whatsappPhone(order);
+    const warnings = [due > 0 ? `<p class="delivery-warning">Ojo: falta cobrar ${orderMoney(due, order)}.</p>` : "", !phone ? '<p class="delivery-warning">Esta orden no tiene teléfono. Cargalo con Editar para poder mandarle el mensaje.</p>' : "", order.tipo !== "Gremio" && !data.settings.i30Review ? '<p class="muted">Para pedir la reseña, pegá tu link de Google en Configuración.</p>' : ""].join("");
+    openModal("Mensaje de entrega", `ORDEN #${order.id} · ${esc(order.modelo || "")}`, `${warnings}<div class="field"><label for="delivery-text">Podés cambiarlo antes de mandarlo</label><textarea id="delivery-text" class="delivery-text">${esc(deliveryMessage(order))}</textarea></div>`,
+      `<button class="button" type="button" data-close>Ahora no</button><button class="button primary" type="button" id="delivery-send" ${phone ? "" : "disabled"}>Enviar por WhatsApp</button>`);
+    $("#delivery-send").addEventListener("click", () => { window.open(`https://wa.me/${phone}?text=${encodeURIComponent($("#delivery-text").value)}`, "_blank", "noopener"); closeModal(); });
+  }
+  function warrantyField(value) {
+    const choice = Number(value) === 0 ? "Sin garantía" : String(value); const options = ["Sin garantía", "30", "60", "90", "180"];
+    if (!options.includes(choice)) options.push(choice);
+    return selectField("Garantía (días)", "garantia_dias", options, choice);
+  }
+  function defaultWarranty() { const days = data.settings.warrantyDays; return days == null || days === "" || !Number.isFinite(Number(days)) ? 30 : Number(days); }
   function formatPhone(value) {
     const digits = String(value || "").replace(/\D/g, "");
     if (!digits) return "";
@@ -422,7 +441,7 @@
       <details class="order-advanced"><summary>Estado del equipo, foto y más <span>Opcional</span></summary>
         <div class="field"><label for="f-estado_ingreso">Golpes, rayas o accesorios que deja</label><textarea id="f-estado_ingreso" name="estado_ingreso"></textarea></div>
         <div class="field"><label for="f-order-photo">Foto del equipo</label><input id="f-order-photo" name="order_photo" type="file" accept="image/*" capture="environment"></div>
-        <div class="quick-pair">${formField("IMEI / número de serie", "imei")}${selectField("Garantía (días)", "garantia_dias", ["30", "Sin garantía", "60", "90", "180"], "30")}</div>
+        <div class="quick-pair">${formField("IMEI / número de serie", "imei")}${warrantyField(defaultWarranty())}</div>
         <div class="field"><label for="f-notas">Notas internas</label><textarea id="f-notas" name="notas"></textarea></div>
       </details></div>`;
     openModal("Nueva orden", "ORDEN DE TRABAJO", body, actionButtons("Cancelar", "Crear orden"));
@@ -499,7 +518,7 @@
         <summary>Datos adicionales <span>Opcionales</span></summary>
         <div class="form-grid">
           ${formField("IMEI / número de serie", "imei", order?.imei || "")}
-          ${selectField("Garantía (días)", "garantia_dias", ["30", "Sin garantía", "60", "90", "180"], order?.garantia_dias == null ? "30" : String(order.garantia_dias))}
+          ${warrantyField(order?.garantia_dias == null ? 30 : order.garantia_dias)}
           <div class="field span-2"><label for="f-notas">Notas internas</label><textarea id="f-notas" name="notas">${esc(order?.notas || "")}</textarea></div>
         </div>
       </details>
@@ -573,7 +592,7 @@
     const due = Rules.balance({ ...order, pagos: payments || [] });
     let photoUrl = ""; if (order.foto_path) { const signed = await sb.storage.from("ordenes-fotos").createSignedUrl(order.foto_path, 300); photoUrl = signed.data?.signedUrl || ""; }
     const stateOptions = Rules.ORDER_STATES.map((state) => `<option value="${esc(state)}" ${state === order.estado ? "selected" : ""}>${esc(state)}</option>`).join("");
-    const body = `<div class="detail-grid"><div class="detail-item"><small>Cliente</small><b>${esc(order.clientes?.nombre || order.cliente || order.gremio || "Sin nombre")}</b></div><div class="detail-item"><small>Equipo · sucursal</small><b>${esc(order.modelo)} · ${esc(order.negocio)}</b></div><div class="detail-item"><small>Estado</small><b>${esc(order.estado)}</b></div><div class="detail-item"><small>Total · saldo · ${esc(order.moneda || "ARS")}</small><b>${orderMoney(order.total, order)} · ${orderMoney(due, order)}</b></div><div class="detail-item"><small>Falla / trabajo</small><b>${esc(order.falla || "—")}</b></div><div class="detail-item"><small>Teléfono</small><b>${esc(order.telefono || order.clientes?.telefono || "—")}</b></div><div class="detail-item"><small>IMEI / serie</small><b>${esc(order.imei || "—")}</b></div><div class="detail-item"><small>Creada</small><b>${date(order.creada)}</b></div></div><div class="quick-actions">${due > 0 ? `<button class="button primary" data-payment="${order.id}" data-balance="${due}">＋ Registrar pago / seña</button>` : ""}<button class="button whatsapp-action" data-whatsapp-order="${order.id}">WhatsApp</button>${order.estado === "Entregado" ? `<button class="button" data-review-order="${order.id}">Pedir reseña</button>` : ""}<button class="button" data-edit-order="${order.id}">Editar orden</button><button class="button" type="button" data-add-part="${order.id}">＋ Repuesto</button><button class="button" data-costs="${order.id}">Otros costos</button><button class="button" data-add-photo="${order.id}">${order.foto_path ? "Cambiar foto" : "Agregar foto opcional"}</button><button class="button" data-ticket="${order.id}" data-ticket-type="recepcion">Imprimir recepción</button><button class="button" data-ticket="${order.id}" data-ticket-type="entrega">Imprimir entrega</button>${order.borrada ? `<button class="button" data-restore="${order.id}">Restaurar</button>` : `<button class="button danger" data-trash="${order.id}">Enviar a papelera</button>`}</div><div class="field state-editor"><label for="detail-state">Cambiar estado</label><select id="detail-state">${stateOptions}</select><button class="button primary" type="button" data-update-state="${order.id}">Guardar estado</button></div>${photoUrl ? `<div class="order-photo-preview"><img src="${esc(photoUrl)}" alt="Foto del equipo recibido"><small>Foto privada de la orden</small></div>` : ""}<h3 class="section-title">Repuestos usados</h3>${(parts || []).map((part) => `<div class="payment-row"><span>${esc(part.descripcion)}${Number(part.cantidad) > 1 ? ` × ${Number(part.cantidad)}` : ""} · ${part.item_id ? "del stock" : "comprado"}</span><span class="part-cost"><b>${money(Number(part.costo_unitario) * Number(part.cantidad))}</b><button class="icon-button" type="button" data-remove-part="${part.id}" aria-label="Quitar ${esc(part.descripcion)}">×</button></span></div>`).join("") || `<p class="muted">Todavía no cargaste repuestos.</p>`}<h3 class="section-title">Pagos registrados</h3>${(payments || []).map((payment) => `<div class="payment-row"><span>${date(payment.creado)} · ${esc(payment.medio || "Efectivo")}</span><b>${orderMoney(payment.importe, order)}</b></div>`).join("") || `<p class="muted">Todavía no hay pagos registrados.</p>`}<h3 class="section-title">Historial de la reparación</h3>${(history || []).map((entry) => `<div class="history-item"><b>${esc(entry.evento)}</b>${entry.detalle ? ` · ${esc(entry.detalle)}` : ""}<small>${date(entry.creado)}</small></div>`).join("") || `<p class="muted">Sin eventos de historial.</p>`}`;
+    const body = `<div class="detail-grid"><div class="detail-item"><small>Cliente</small><b>${esc(order.clientes?.nombre || order.cliente || order.gremio || "Sin nombre")}</b></div><div class="detail-item"><small>Equipo · sucursal</small><b>${esc(order.modelo)} · ${esc(order.negocio)}</b></div><div class="detail-item"><small>Estado</small><b>${esc(order.estado)}</b></div><div class="detail-item"><small>Total · saldo · ${esc(order.moneda || "ARS")}</small><b>${orderMoney(order.total, order)} · ${orderMoney(due, order)}</b></div><div class="detail-item"><small>Falla / trabajo</small><b>${esc(order.falla || "—")}</b></div><div class="detail-item"><small>Teléfono</small><b>${esc(order.telefono || order.clientes?.telefono || "—")}</b></div><div class="detail-item"><small>IMEI / serie</small><b>${esc(order.imei || "—")}</b></div><div class="detail-item"><small>Creada</small><b>${date(order.creada)}</b></div></div><div class="quick-actions">${due > 0 ? `<button class="button primary" data-payment="${order.id}" data-balance="${due}">＋ Registrar pago / seña</button>` : ""}<button class="button whatsapp-action" data-whatsapp-order="${order.id}">WhatsApp</button>${order.estado === "Entregado" ? `<button class="button" type="button" data-delivery-message="${order.id}">Mensaje de entrega</button>` : ""}<button class="button" data-edit-order="${order.id}">Editar orden</button><button class="button" type="button" data-add-part="${order.id}">＋ Repuesto</button><button class="button" data-costs="${order.id}">Otros costos</button><button class="button" data-add-photo="${order.id}">${order.foto_path ? "Cambiar foto" : "Agregar foto opcional"}</button><button class="button" data-ticket="${order.id}" data-ticket-type="recepcion">Imprimir recepción</button><button class="button" data-ticket="${order.id}" data-ticket-type="entrega">Imprimir entrega</button>${order.borrada ? `<button class="button" data-restore="${order.id}">Restaurar</button>` : `<button class="button danger" data-trash="${order.id}">Enviar a papelera</button>`}</div><div class="field state-editor"><label for="detail-state">Cambiar estado</label><select id="detail-state">${stateOptions}</select><button class="button primary" type="button" data-update-state="${order.id}">Guardar estado</button></div>${photoUrl ? `<div class="order-photo-preview"><img src="${esc(photoUrl)}" alt="Foto del equipo recibido"><small>Foto privada de la orden</small></div>` : ""}<h3 class="section-title">Repuestos usados</h3>${(parts || []).map((part) => `<div class="payment-row"><span>${esc(part.descripcion)}${Number(part.cantidad) > 1 ? ` × ${Number(part.cantidad)}` : ""} · ${part.item_id ? "del stock" : "comprado"}</span><span class="part-cost"><b>${money(Number(part.costo_unitario) * Number(part.cantidad))}</b><button class="icon-button" type="button" data-remove-part="${part.id}" aria-label="Quitar ${esc(part.descripcion)}">×</button></span></div>`).join("") || `<p class="muted">Todavía no cargaste repuestos.</p>`}<h3 class="section-title">Pagos registrados</h3>${(payments || []).map((payment) => `<div class="payment-row"><span>${date(payment.creado)} · ${esc(payment.medio || "Efectivo")}</span><b>${orderMoney(payment.importe, order)}</b></div>`).join("") || `<p class="muted">Todavía no hay pagos registrados.</p>`}<h3 class="section-title">Historial de la reparación</h3>${(history || []).map((entry) => `<div class="history-item"><b>${esc(entry.evento)}</b>${entry.detalle ? ` · ${esc(entry.detalle)}` : ""}<small>${date(entry.creado)}</small></div>`).join("") || `<p class="muted">Sin eventos de historial.</p>`}`;
     openModal(`Orden #${order.id}`, "DETALLE DE REPARACIÓN", body, `<button class="button" type="button" data-close>Cerrar</button>`);
     $("#modal-form").dataset.action = "dismiss";
   }
@@ -661,7 +680,7 @@
     const form = event.currentTarget; const action = form.dataset.action; if (action === "dismiss") return;
     event.preventDefault(); if (data.busy) return; data.busy = true;
     const fd = new FormData(form); const values = Object.fromEntries(fd.entries());
-    let createdSaleId = null; let partOrderId = null;
+    let createdSaleId = null; let partOrderId = null; let deliveredId = null;
     try {
       if (action === "save-client") {
         const payload = Rules.validateClient(values);
@@ -697,6 +716,7 @@
           if (existing.error) throw existing.error;
           const paidAmount = (existing.data.pagos || []).reduce((sum, payment) => sum + Number(payment.importe || 0), 0);
           if (valid.total < paidAmount) throw new Error(`El total no puede quedar debajo de lo ya pagado (${orderMoney(paidAmount, data.currentOrder)}).`);
+          if (payload.estado === "Entregado" && data.currentOrder?.estado !== "Entregado") deliveredId = form.dataset.id;
           payload.entregada = payload.estado === "Entregado" ? (data.currentOrder?.entregada || new Date().toISOString()) : null;
           const result = await sb.from("ordenes").update(payload).eq("id", form.dataset.id);
           if (result.error) throw result.error;
@@ -752,6 +772,7 @@
         }
       }
       if (partOrderId) await openOrder(partOrderId);
+      if (deliveredId) openDeliveryMessage(deliveredId);
       if (action === "save-sale" && createdSaleId) printSaleTicket(createdSaleId);
     } catch (error) { notice(error.message || "No se pudo guardar el cambio.", true); }
     finally { data.busy = false; }
@@ -760,10 +781,12 @@
     const state = selectedState || $("#detail-state")?.value;
     if (!Rules.ORDER_STATES.includes(state)) return notice("Elegí un estado válido.", true);
     const order = data.orders.find((row) => String(row.id) === String(orderId)) || data.currentOrder;
+    const justDelivered = state === "Entregado" && order?.estado !== "Entregado";
     const patch = { estado: state, entregada: state === "Entregado" ? (order?.entregada || new Date().toISOString()) : null };
     const { error } = await sb.from("ordenes").update(patch).eq("id", orderId);
     if (error) return notice(`No se pudo actualizar el estado: ${error.message}`, true);
     closeModal(); await refresh(); notice(`Estado de la orden #${orderId}: ${state}.`);
+    if (justDelivered) openDeliveryMessage(orderId);
   }
 
   function openQuickStatePicker(orderId) {
@@ -1238,7 +1261,7 @@
       else if(event.key==="?"||(event.key==="/"&&event.shiftKey)){event.preventDefault();notice("Atajos: F2 nueva orden · F4 buscar precios · F8 buscar clientes · F9 movimiento de caja. No funcionan mientras escribís.");}
     });
     document.addEventListener("click", (event) => {
-      const target = event.target.closest("[data-quick-state],[data-more-prices],[data-stock-move],[data-stock-edit],[data-claim-edit],[data-empty-add-price],[data-empty-bulk-price],[data-order],[data-client],[data-edit-client],[data-client-new-order],[data-edit-order],[data-open-order],[data-payment],[data-trash],[data-restore],[data-ticket],[data-edit-price],[data-toggle-price],[data-copy-price],[data-update-state],[data-costs],[data-add-photo],[data-sale-ticket], [data-whatsapp-order],[data-review-order],[data-add-part],[data-remove-part]");
+      const target = event.target.closest("[data-quick-state],[data-more-prices],[data-stock-move],[data-stock-edit],[data-claim-edit],[data-empty-add-price],[data-empty-bulk-price],[data-order],[data-client],[data-edit-client],[data-client-new-order],[data-edit-order],[data-open-order],[data-payment],[data-trash],[data-restore],[data-ticket],[data-edit-price],[data-toggle-price],[data-copy-price],[data-update-state],[data-costs],[data-add-photo],[data-sale-ticket], [data-whatsapp-order],[data-delivery-message],[data-add-part],[data-remove-part]");
       if (!target) return;
       if (target.dataset.quickState) openQuickStatePicker(target.dataset.quickState);
       else if (target.dataset.morePrices) { renderPrices.limit = (renderPrices.limit || 80) + 80; renderPrices($("#price-search").value); }
@@ -1255,7 +1278,7 @@
       else if (target.dataset.restore) restoreOrder(target.dataset.restore);
       else if (target.dataset.addPart) { const order = data.orders.find((x) => String(x.id) === target.dataset.addPart) || data.currentOrder; if (order) openPartForm(order); }
       else if (target.dataset.removePart) removePart(target.dataset.removePart);
-      else if (target.dataset.reviewOrder) askForReview(data.currentOrder && String(data.currentOrder.id) === target.dataset.reviewOrder ? data.currentOrder : data.orders.find((row) => String(row.id) === target.dataset.reviewOrder));
+      else if (target.dataset.deliveryMessage) openDeliveryMessage(target.dataset.deliveryMessage);
       else if (target.dataset.whatsappOrder) {
         const order = data.currentOrder && String(data.currentOrder.id) === target.dataset.whatsappOrder ? data.currentOrder : data.orders.find((row) => String(row.id) === target.dataset.whatsappOrder);
         const phone = whatsappPhone(order);

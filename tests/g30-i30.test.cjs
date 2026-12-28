@@ -31,7 +31,7 @@ test("caja y ventas nuevas usan i30 sin selector de historial E30", () => {
 });
 
 test("reportes, ventas y costos pendientes se calculan solo con i30", () => {
-  assert.match(app, /const orders = data\.orders\.filter\(\(x\) => x\.negocio === "i30"/);
+  assert.match(app, /const all = data\.orders\.filter\(\(x\) => x\.negocio === "i30"/);
   assert.match(app, /data\.sales\.filter\(\(x\) => x\.sucursal === "i30"/);
   assert.match(app, /data\.orders\.filter\(x => x\.negocio === "i30" && x\.estado === "Entregado"/);
 });
@@ -43,7 +43,7 @@ test("la caja separa pesos y dólares", () => {
 });
 
 test("los reportes no suman órdenes canceladas ni no reparables", () => {
-  assert.match(app, /const orders = [^\n]*!\["Cancelado", "No reparable"\]\.includes\(x\.estado\)/);
+  assert.match(app, /const orders = all\.filter[^\n]*!\["Cancelado", "No reparable"\]\.includes\(x\.estado\)/);
 });
 
 test("la pantalla de ingreso no permite crear cuentas", () => {

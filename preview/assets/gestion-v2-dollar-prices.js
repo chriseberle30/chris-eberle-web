@@ -132,6 +132,7 @@
       (updated && !Number.isNaN(updated.getTime()) ? updated.toLocaleString("es-AR", { dateStyle:"short", timeStyle:"short" }) : "hora no informada") +
       (stale ? " · sin conexión" : "");
     if (data.prices.length) { renderPrices($("#price-search")?.value || ""); renderHomePriceSearch($("#home-price-search")?.value || ""); }
+    renderReports();
   }
   function updateBlueConversion() {
     const input = $("#home-blue-usd");
@@ -168,11 +169,14 @@
       const haystack = [price.marca || "", price.modelo || "", price.servicio || ""].join(" ").toLocaleLowerCase("es-AR").normalize("NFD").replace(/[\u0300-\u036f]/g, "");
       return words.every((word) => haystack.includes(word));
     }).sort((a,b) => Number(b.activo) - Number(a.activo)).slice(0,8);
-    target.innerHTML = rows.map((price) => {
+    const fold = (value) => String(value || "").toLocaleLowerCase("es-AR").normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+    const parts = data.stockItems.filter((item) => item.activo && words.every((word) => fold([item.nombre, item.categoria, item.sku].join(" ")).includes(word))).sort((a, b) => Number(b.cantidad) - Number(a.cantidad)).slice(0, 8);
+    const partsHtml = parts.length ? `<div class="home-stock"><p class="home-stock-title">En stock</p>${parts.map((item) => { const qty = Number(item.cantidad); return `<div class="home-stock-row"><span>${esc(item.nombre)}</span><b class="${qty > 0 ? "goal-ok" : "goal-missing"}">${qty > 0 ? `${qty} ${qty === 1 ? "unidad" : "unidades"}` : "No hay"}</b></div>`; }).join("")}</div>` : "";
+    target.innerHTML = partsHtml + (rows.map((price) => {
       const brand = String(price.marca || "iPhone"), model = String(price.modelo || "");
       const title = model.toLowerCase().startsWith(brand.toLowerCase()) ? model : (brand + " " + model).trim();
       const shown=formatPriceDisplay(price); return '<article class="home-price-result"><div><b>' + esc(title) + '</b><small>' + esc(price.servicio) + (price.activo ? "" : " · En pausa") + '</small></div><strong><span>' + shown.main + '</span><small>' + shown.secondary + '</small></strong><button class="icon-copy" type="button" data-copy-price="' + price.id + '" aria-label="Copiar precio">Copiar</button></article>';
-    }).join("") || '<p class="muted">No encontramos tarifas con esa búsqueda.</p>';
+    }).join("") || (parts.length ? "" : '<p class="muted">No encontramos precios ni stock con esa búsqueda.</p>'));
   }
   function updateBackupStatus() {
     const label = $("#home-backup-status");
@@ -943,62 +947,85 @@
   function openStockMove(itemId){const item=data.stockItems.find(x=>String(x.id)===String(itemId));if(!item)return;const body="<p class=\"muted\">"+esc(item.nombre)+" · Stock actual: "+item.cantidad+"</p><div class=\"form-grid\">"+selectField("Movimiento","tipo",["Entrada","Salida","Ajuste"],"Entrada")+formField("Cantidad *","cantidad","1","number")+formField("Costo unitario","costo",item.costo,"number")+"<div class=\"field span-2\"><label for=\"f-nota\">Nota</label><input id=\"f-nota\" name=\"nota\"></div></div>";openModal("Movimiento de stock","ARTÍCULO #"+item.id,body,actionButtons());$("#modal-form").dataset.action="stock-move";$("#modal-form").dataset.id=item.id;}
   function openSaleForm(){const active=data.stockItems.filter(x=>x.activo&&Number(x.cantidad)>0);if(!active.length)return notice("Primero cargá artículos con stock disponible.",true);const opts=active.map(x=>x.id+" · "+x.nombre+" · "+x.cantidad+" disponibles");const body="<div class=\"form-grid\">"+selectField("Artículo *","item_id",opts,opts[0],"span-2")+formField("Cantidad *","cantidad","1","number")+formField("Precio unitario","precio_unitario",active[0].precio,"number")+formField("Cliente (opcional)","cliente")+selectField("Sucursal","sucursal",Rules.BRANCHES,"i30")+selectField("Medio de pago","medio",Rules.PAYMENT_METHODS,"Efectivo")+"</div><p class=\"muted\">Al confirmar se descuenta el stock y se registra el ingreso en caja.</p>";openModal("Nueva venta","VENTAS",body,actionButtons("Cancelar","Registrar venta"));$("#modal-form").dataset.action="save-sale";$("#f-item_id").addEventListener("change",()=>{const id=$("#f-item_id").value.split(" · ")[0];const item=active.find(x=>String(x.id)===id);if(item)$("#f-precio_unitario").value=item.precio;});}
   function renderClaims(){if(!$("#claims-list"))return;$("#claims-list").innerHTML=data.claims.filter(x=>x.ordenes?.negocio==="i30").map(x=>"<article class=\"order-row\"><div class=\"row-main\"><b>Reclamo #"+x.id+" · Orden #"+x.orden_id+"</b><small>"+esc(x.ordenes?.modelo||"Equipo")+" · "+esc(x.ordenes?.cliente||x.ordenes?.gremio||"Cliente")+" · "+date(x.creado)+"</small></div><span class=\"state-pill pending\">"+esc(x.estado)+"</span><div class=\"price-actions\"><button class=\"button\" data-claim-edit=\""+x.id+"\">Abrir</button></div></article>").join("")||"<div class=\"empty-state\">No hay reclamos cargados.</div>";}
-  function renderReports() {
-    if (!$("#branch-report")) return;
-    const start = monthStart();
-    const orders = data.orders.filter((x) => x.negocio === "i30" && new Date(x.creada) >= start && !["Cancelado", "No reparable"].includes(x.estado));
-    const createdCount = data.orders.filter((x) => x.negocio === "i30" && new Date(x.creada) >= start).length;
+  // Reportes: todo se muestra en pesos; los dólares se pasan a la cotización vigente y se aclara al lado.
+  let reportOffset = 0;
+  const isMoney = (value) => Number.isFinite(value);
+  function reportMonth(offset) { const now = new Date(); return { start: new Date(now.getFullYear(), now.getMonth() + offset, 1), end: new Date(now.getFullYear(), now.getMonth() + offset + 1, 1) }; }
+  function inPesos(sums) { const rate = getBlueRate(); return sums.usd ? (rate ? sums.ars + sums.usd * rate : NaN) : sums.ars; }
+  function monthFigures(start, end) {
+    const within = (value) => { const d = new Date(value); return d >= start && d < end; };
+    const all = data.orders.filter((x) => x.negocio === "i30" && within(x.creada));
+    const orders = all.filter((x) => !["Cancelado", "No reparable"].includes(x.estado));
+    const sales = data.sales.filter((x) => x.sucursal === "i30" && within(x.creado));
     // Los cobros son exclusivamente pagos registrados, asociados a la moneda de su orden.
-    const monthPayments = data.orders.filter(order => order.negocio === "i30").flatMap((order) => (order.pagos || []).filter((p) => new Date(p.creado) >= start).map((p) => ({ ...p, negocio: order.negocio, moneda: order.moneda || "ARS" })));
-    const sales = data.sales.filter((x) => x.sucursal === "i30" && new Date(x.creado) >= start);
-    const billed = currencySums(orders, row => row.total);
-    const collected = currencySums(monthPayments, row => row.importe);
-    const balance = currencySums(orders, row => Rules.balance(row));
-    const costedOrders = orders.filter((x) => x.costos_cargados);
-    const cost = currencySums(costedOrders, row => row.costo);
-    const profit = currencySums(costedOrders, row => Number(row.total || 0) - Number(row.costo || 0));
-    $("#report-orders").textContent = createdCount > orders.length ? `${createdCount} (${createdCount - orders.length} sin reparar)` : String(createdCount);
-    $("#report-billed").textContent = formatCurrencySums(billed);
-    $("#report-revenue").textContent = formatCurrencySums(collected);
-    $("#report-balance").textContent = formatCurrencySums(balance);
-    $("#report-cost").textContent = formatCurrencySums(cost);
-    $("#report-profit").textContent = formatCurrencySums(profit);
-    $("#report-sales").textContent = money(sales.reduce((sum, row) => sum + Number(row.total || 0), 0));
-    $("#pending-costs-list").innerHTML = data.orders.filter(x => x.negocio === "i30" && x.estado === "Entregado" && !x.costos_cargados).sort((a,b) => new Date(b.entregada || b.creada) - new Date(a.entregada || a.creada)).map(x => `<article class="order-row"><div class="row-main"><b>Orden #${x.id} · ${esc(x.modelo || "Equipo")}</b><small>${esc(x.cliente || x.gremio || "Cliente")} · ${esc(x.negocio)} · ${orderMoney(x.total, x)} · Entregada ${date(x.entregada)}</small></div><span class="state-pill pending">Costos pendientes</span><button class="button" data-costs="${x.id}">Completar costos</button></article>`).join("") || `<div class="empty-state">No hay costos pendientes de completar.</div>`;
-    renderMonthGoal({ start, orders, costedOrders, profit, sales });
-    renderOrigins(orders);
-    $("#branch-report").innerHTML = Rules.BRANCHES.map(branch => {
-      const rows = orders.filter(x => x.negocio === branch);
-      const payments = monthPayments.filter(x => x.negocio === branch);
-      const branchSales = sales.filter(x => x.sucursal === branch);
-      const branchCosted = rows.filter(x => x.costos_cargados);
-      const branchBilled = currencySums(rows, x => x.total);
-      const branchPaid = currencySums(payments, x => x.importe);
-      const branchBalance = currencySums(rows, x => Rules.balance(x));
-      const branchCost = currencySums(branchCosted, x => x.costo);
-      const branchProfit = currencySums(branchCosted, x => Number(x.total || 0) - Number(x.costo || 0));
-      const sold = branchSales.reduce((sum,x) => sum + Number(x.total || 0),0);
-      return `<article class="order-row report-row"><div class="row-main"><b>${branch}</b><small>${rows.length} órdenes sin contar canceladas ni no reparables · ${branchCosted.length} con costos completos</small></div><div class="row-main"><small>Total acordado</small><b>${formatCurrencySums(branchBilled)}</b></div><div class="row-main"><small>Cobrado real este mes</small><b>${formatCurrencySums(branchPaid)}</b></div><div class="row-main"><small>Saldo pendiente</small><b>${formatCurrencySums(branchBalance)}</b></div><div class="row-main"><small>Costos cargados</small><b>${formatCurrencySums(branchCost)}</b></div><div class="row-main"><small>Ganancia estimada</small><b>${formatCurrencySums(branchProfit)}</b></div><div class="row-main"><small>Ventas accesorios (ARS)</small><b>${money(sold)}</b></div></article>`;
-    }).join("");
+    const payments = data.orders.filter(order => order.negocio === "i30").flatMap((order) => (order.pagos || []).filter((p) => within(p.creado)).map((p) => ({ importe: p.importe, moneda: order.moneda || "ARS" })));
+    const costed = orders.filter((x) => x.costos_cargados);
+    const orderProfit = (rows) => currencySums(rows, (x) => Number(x.total || 0) - Number(x.costo || 0));
+    const salesProfit = sales.reduce((sum, x) => sum + Number(x.total || 0) - Number(x.costo_total || 0), 0);
+    const profit = orderProfit(costed); const collected = currencySums(payments, (x) => x.importe);
+    collected.ars += sales.reduce((sum, x) => sum + Number(x.total || 0), 0);
+    return { all, orders, sales, costed, orderProfit, salesProfit, profit, collected, balance: currencySums(orders, (x) => Rules.balance(x)), cost: currencySums(costed, (x) => x.costo),
+      earned: inPesos(profit) + salesProfit, uncosted: orders.filter((x) => x.estado === "Entregado" && !x.costos_cargados).length };
+  }
+  function renderReports() {
+    if (!$("#report-hero")) return;
+    $("#pending-costs-list").innerHTML = data.orders.filter(x => x.negocio === "i30" && x.estado === "Entregado" && !x.costos_cargados).sort((a,b) => new Date(b.entregada || b.creada) - new Date(a.entregada || a.creada)).map(x => `<article class="order-row"><div class="row-main"><b>Orden #${x.id} · ${esc(x.modelo || "Equipo")}</b><small>${esc(x.cliente || x.gremio || "Cliente")} · ${orderMoney(x.total, x)} · Entregada ${date(x.entregada)}</small></div><span class="state-pill pending">Costos pendientes</span><button class="button" data-costs="${x.id}">Completar costos</button></article>`).join("") || `<div class="empty-state">No hay costos pendientes de completar.</div>`;
+    const { start, end } = reportMonth(reportOffset); const now = new Date(); const current = reportOffset === 0;
+    const label = start.toLocaleDateString("es-AR", { month: "long", year: "numeric" });
+    $("#report-month").textContent = label.charAt(0).toUpperCase() + label.slice(1);
+    $("#report-next").disabled = current;
+    const oldest = data.orders.reduce((min, x) => Math.min(min, new Date(x.creada).getTime()), Infinity);
+    $("#report-prev").disabled = !(oldest < start.getTime());
+    const f = monthFigures(start, end);
+    if (!isMoney(f.earned)) {
+      $("#report-hero").innerHTML = '<div class="empty-state">Hay trabajos en dólares y falta la cotización para calcular la ganancia en pesos. Revisá el dólar en Configuración.</div>';
+    } else {
+      const prev = reportMonth(reportOffset - 1);
+      const prevEnd = current ? new Date(Math.min(prev.end.getTime(), new Date(prev.start.getFullYear(), prev.start.getMonth(), now.getDate() + 1).getTime())) : prev.end;
+      const before = monthFigures(prev.start, prevEnd); const diff = f.earned - before.earned;
+      const prevName = prev.start.toLocaleDateString("es-AR", { month: "long" });
+      const fullMonth = oldest < prev.start.getTime() + 3 * 86400000; // sin comparar contra un mes que empezó a cargarse a mitad de camino
+      const compare = fullMonth && before.costed.length && isMoney(before.earned) ? `<p class="report-compare ${diff >= 0 ? "goal-ok" : "goal-missing"}">${diff >= 0 ? "▲" : "▼"} ${money(Math.abs(diff))} ${diff >= 0 ? "más" : "menos"} que ${current ? `en ${prevName} a esta altura` : `en ${prevName}`}</p>` : "";
+      $("#report-hero").innerHTML = `<p class="report-kicker">Ganancia${current ? " hasta hoy" : ""}, sin repuestos</p><strong class="report-figure">${money(f.earned)}</strong>${compare}${f.uncosted ? `<p class="report-warning">${f.uncosted === 1 ? "Falta 1 trabajo entregado" : `Faltan ${f.uncosted} trabajos entregados`} sin costos cargados. <button type="button" class="link-button" data-report-costs>Completar</button></p>` : ""}`;
+    }
+    renderMonthGoal(f, current);
+    const detail = (sums) => sums.usd ? `<small>${money(sums.ars)} + ${formatUSD(sums.usd)}</small>` : "";
+    const tile = (name, sums) => { const value = inPesos(sums); return `<article class="report-tile"><span>${name}</span><b>${isMoney(value) ? money(value) : formatCashSums(sums)}</b>${detail(sums)}</article>`; };
+    const discarded = f.all.length - f.orders.length;
+    $("#report-tiles").innerHTML = tile("Cobrado", f.collected) + tile("Falta cobrar", f.balance) + tile("Repuestos y costos", f.cost)
+      + `<article class="report-tile"><span>Trabajos</span><b>${f.orders.length}</b>${discarded ? `<small>+ ${discarded} sin reparar</small>` : ""}</article>`;
+    renderWeeks(f, start, end);
+    renderClientTypes(f);
+    renderOrigins(f.orders);
+  }
+  function renderWeeks(f, start, end) {
+    const box = $("#report-weeks"); const days = Math.round((end - start) / 86400000); const now = new Date();
+    const weeks = [[1, 7], [8, 14], [15, 21], [22, 28], [29, days]].filter(([from]) => from <= days).map(([from, to]) => {
+      const inside = (value) => { const d = new Date(value).getDate(); return d >= from && d <= to; };
+      const jobs = f.costed.filter((x) => inside(x.creada)); const sales = f.sales.filter((x) => inside(x.creado));
+      return { from, to, jobs: jobs.length, future: new Date(start.getFullYear(), start.getMonth(), from) > now,
+        value: inPesos(f.orderProfit(jobs)) + sales.reduce((sum, x) => sum + Number(x.total || 0) - Number(x.costo_total || 0), 0) };
+    });
+    if (weeks.some((w) => !isMoney(w.value))) { box.innerHTML = '<div class="empty-state">Falta la cotización del dólar.</div>'; return; }
+    if (!weeks.some((w) => w.value)) { box.innerHTML = '<div class="empty-state">Todavía no hay trabajos con costos cargados en este mes.</div>'; return; }
+    const top = Math.max(...weeks.map((w) => w.value), 1);
+    box.innerHTML = weeks.map((w) => { const range = w.from === w.to ? `${w.from}` : `${w.from} al ${w.to}`; return `<div class="week-row" title="${range}: ${money(w.value)} en ${w.jobs} trabajos"><span>${range}</span><div class="week-track"><i style="width:${Math.max(0, w.value / top * 100)}%"></i></div><b>${w.future ? "—" : money(w.value)}</b><small>${w.future ? "" : `${w.jobs} ${w.jobs === 1 ? "trabajo" : "trabajos"}`}</small></div>`; }).join("");
+  }
+  function renderClientTypes(f) {
+    const rows = [["Particulares", (x) => x.tipo !== "Gremio"], ["Gremio", (x) => x.tipo === "Gremio"]].map(([name, test]) => { const jobs = f.costed.filter(test); const value = inPesos(f.orderProfit(jobs)); return { name, jobs: jobs.length, value }; });
+    const cell = (value) => isMoney(value) ? money(value) : "—";
+    $("#report-types").innerHTML = `<table class="report-table"><thead><tr><th scope="col">Cliente</th><th scope="col">Trabajos</th><th scope="col">Ganancia</th><th scope="col">Por trabajo</th></tr></thead><tbody>${rows.map((x) => `<tr><th scope="row">${x.name}</th><td>${x.jobs}</td><td>${cell(x.value)}</td><td>${x.jobs ? cell(x.value / x.jobs) : "—"}</td></tr>`).join("")}${f.sales.length ? `<tr><th scope="row">Accesorios</th><td>${f.sales.length}</td><td>${money(f.salesProfit)}</td><td>${money(f.salesProfit / f.sales.length)}</td></tr>` : ""}</tbody></table>`;
   }
   function fixedCosts() { return Array.isArray(data.settings.fixedCosts) ? data.settings.fixedCosts : []; }
-  function renderMonthGoal({ orders, costedOrders, profit, sales }) {
+  function renderMonthGoal(f, current) {
     const box = $("#month-goal"); if (!box) return;
     const total = fixedCosts().reduce((sum, x) => sum + (Number(x.importe) || 0), 0);
-    if (!total) { box.innerHTML = '<div class="empty-state">Cargá alquiler, expensas, servicios y otros gastos fijos para ver cuánto falta cubrir este mes.</div>'; return; }
-    const rate = getBlueRate();
-    if (profit.usd && !rate) { box.innerHTML = '<div class="empty-state">Hay ganancias en dólares y falta la cotización para pasarlas a pesos. Revisá el dólar en Configuración.</div>'; return; }
-    const earned = profit.ars + profit.usd * rate + sales.reduce((sum, x) => sum + Number(x.total || 0) - Number(x.costo_total || 0), 0);
-    const missing = total - earned;
-    const average = costedOrders.length ? (profit.ars + profit.usd * rate) / costedOrders.length : 0;
-    const uncosted = orders.filter((x) => x.estado === "Entregado" && !x.costos_cargados).length;
-    const percent = Math.max(0, Math.min(100, Math.round(earned / total * 100)));
-    const notes = [
-      missing > 0 && average > 0 ? `Al promedio de este mes (${money(average)} por trabajo) faltan unos ${Math.ceil(missing / average)} trabajos.` : "",
-      profit.usd ? `Dólares pasados a ${money(rate)}.` : "",
-      uncosted ? `No cuenta ${uncosted} ${uncosted === 1 ? "orden entregada" : "órdenes entregadas"} sin costos cargados.` : "",
-    ].filter(Boolean).join(" ");
-    box.innerHTML = `<div class="goal-figures"><div><small>Gastos fijos</small><b>${money(total)}</b></div><div><small>Ganancia del mes</small><b>${money(earned)}</b></div><div><small>${missing > 0 ? "Falta cubrir" : "Te queda"}</small><b class="${missing > 0 ? "goal-missing" : "goal-ok"}">${money(Math.abs(missing))}</b></div></div><div class="goal-bar" role="img" aria-label="${percent}% de los gastos fijos cubierto"><i style="width:${percent}%"></i></div>${notes ? `<p class="muted">${notes}</p>` : ""}`;
+    if (!total) { box.innerHTML = '<p class="muted">Cargá tus gastos fijos para ver cuánto te queda de verdad.</p>'; return; }
+    if (!isMoney(f.earned)) { box.innerHTML = ""; return; }
+    const missing = total - f.earned; const percent = Math.max(0, Math.min(100, Math.round(f.earned / total * 100)));
+    const jobsProfit = inPesos(f.profit); const average = f.costed.length ? jobsProfit / f.costed.length : 0;
+    const jobsLeft = current && missing > 0 && average > 0 ? Math.ceil(missing / average) : 0;
+    box.innerHTML = `<div class="goal-bar" role="img" aria-label="${percent}% de los gastos fijos cubierto"><i style="width:${percent}%"></i></div><div class="goal-line"><span>Gastos fijos ${money(total)}</span><b class="${missing > 0 ? "goal-missing" : "goal-ok"}">${missing > 0 ? "Falta" : "Te queda"} ${money(Math.abs(missing))}</b></div>${jobsLeft ? `<p class="muted">Son unos ${jobsLeft} trabajos más, al promedio de ${money(average)} por trabajo.</p>` : ""}`;
   }
   function renderOrigins(orders) {
     const box = $("#origin-report"); if (!box) return;
@@ -1041,7 +1068,7 @@
     $("#budget-add").addEventListener("click", () => notice("El formulario de presupuestos se incorpora en la siguiente etapa."));
     $("#new-client").addEventListener("click", () => openClientForm());
     $("#new-price").addEventListener("click", () => openPriceForm());
-    $("#cash-add").addEventListener("click",openCashForm);$("#fixed-costs-edit").addEventListener("click",openFixedCostsForm);$("#cash-branch").addEventListener("change",renderCash);
+    $("#report-prev").addEventListener("click",()=>{reportOffset--;renderReports();});$("#report-next").addEventListener("click",()=>{if(reportOffset<0)reportOffset++;renderReports();});$("#report-hero").addEventListener("click",(event)=>{if(event.target.closest("[data-report-costs]"))setView("costos");});$("#cash-add").addEventListener("click",openCashForm);$("#fixed-costs-edit").addEventListener("click",openFixedCostsForm);$("#cash-branch").addEventListener("change",renderCash);
     $("#stock-add").addEventListener("click",()=>openStockForm());$("#stock-search").addEventListener("input",e=>renderStock(e.target.value));
     $("#sale-add").addEventListener("click",openSaleForm);$("#claim-add").addEventListener("click",()=>openClaimForm());
     const sidebar = $(".sidebar");

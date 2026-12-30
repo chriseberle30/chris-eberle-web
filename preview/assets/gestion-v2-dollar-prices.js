@@ -133,7 +133,7 @@
       (updated && !Number.isNaN(updated.getTime()) ? updated.toLocaleString("es-AR", { dateStyle:"short", timeStyle:"short" }) : "hora no informada") +
       (stale ? " · sin conexión" : "");
     if (data.prices.length) { renderPrices($("#price-search")?.value || ""); renderHomePriceSearch($("#home-price-search")?.value || ""); }
-    renderReports();
+    renderReports(); renderDashboard();
   }
   function updateBlueConversion() {
     const input = $("#home-blue-usd");
@@ -220,15 +220,61 @@
     notice("Respaldo descargado. Guardalo también en otro lugar seguro.");
   }
 
+  const dayStart = (value, offset = 0) => { const d = new Date(value); return new Date(d.getFullYear(), d.getMonth(), d.getDate() + offset); };
+  const daysSince = (value) => Math.round((dayStart(Date.now()) - dayStart(value)) / 86400000);
+  let amountsHidden = false; try { amountsHidden = localStorage.getItem("gestion30_hide_amounts") === "1"; } catch { /* sin almacenamiento */ }
+  function renderDay() {
+    const rate = getBlueRate(); const cash = data.cash.filter((x) => x.sucursal === "i30" && x.tipo === "Ingreso"); const orders = data.orders.filter((x) => x.negocio === "i30");
+    const days = Array.from({ length: 7 }, (_, i) => {
+      const from = dayStart(Date.now(), i - 6), to = dayStart(Date.now(), i - 5); const inside = (value) => value && new Date(value) >= from && new Date(value) < to;
+      const sums = currencySums(cash.filter((x) => inside(x.creado)), (x) => x.importe);
+      return { from, sums, value: sums.ars + (rate ? sums.usd * rate : 0), arrived: orders.filter((x) => inside(x.creada)).length, delivered: orders.filter((x) => x.estado === "Entregado" && inside(x.entregada)).length };
+    });
+    const today = days[6], yesterday = days[5], top = Math.max(...days.map((x) => x.value)); const show = (value) => amountsHidden ? "$ •••••" : money(value);
+    $("#day-amount").textContent = show(today.value);
+    $("#day-hide").setAttribute("aria-pressed", String(amountsHidden)); $("#day-hide").textContent = amountsHidden ? "Mostrar" : "Ocultar";
+    const gap = today.value - yesterday.value;
+    $("#day-compare").innerHTML = amountsHidden ? "" : !today.value && !yesterday.value ? "Ayer tampoco hubo cobros." : gap > 0 ? `<b class="goal-ok">▲ ${money(gap)} más que ayer</b>` : gap === 0 ? "Igual que ayer." : `Ayer cobraste ${money(yesterday.value)}. Te faltan ${money(-gap)} para igualarlo.`;
+    const short = (value) => value >= 1000000 ? `${(value / 1000000).toLocaleString("es-AR", { maximumFractionDigits: 1 })} M` : `${Math.round(value / 1000)} mil`;
+    const best = days.findIndex((x) => x.value === top);
+    $("#day-bars").innerHTML = days.map((x, i) => {
+      const name = i === 6 ? "Hoy" : x.from.toLocaleDateString("es-AR", { weekday: "short" }).replace(".", ""); const full = i === 6 ? "Hoy" : x.from.toLocaleDateString("es-AR", { weekday: "long", day: "numeric", month: "numeric" });
+      const text = `${full}: ${show(x.value)} · ${x.arrived} ${x.arrived === 1 ? "ingreso" : "ingresos"} · ${x.delivered} ${x.delivered === 1 ? "entrega" : "entregas"}`;
+      return `<button type="button" class="day-bar${i === 6 ? " is-today" : ""}" data-day-text="${esc(text)}" aria-label="${esc(text)}" title="${esc(text)}"><span class="day-value">${!amountsHidden && x.value && (i === 6 || i === best) ? short(x.value) : ""}</span><span class="day-track"><i style="height:${x.value ? Math.max(4, x.value / top * 100) : 0}%"></i></span><span class="day-name">${esc(name)}</span></button>`;
+    }).join("");
+    const usdMissing = !rate && days.some((x) => x.sums.usd);
+    $("#day-detail").textContent = usdMissing ? "Sin cotización: los cobros en dólares no están sumados." : `Hoy entraron ${today.arrived} y entregaste ${today.delivered}. Ayer entraron ${yesterday.arrived} y entregaste ${yesterday.delivered}.`;
+  }
+  const orderPerson = (order) => order.clientes?.nombre || order.gremio || order.cliente || "Sin nombre";
+  function homeRow(order, when, action = "") {
+    const due = Rules.balance(order);
+    return `<div class="home-row"><button type="button" class="home-row-main" data-order="${order.id}"><b>${esc(order.modelo || "Equipo")} · ${esc(orderPerson(order))}</b><small>${when}${due > 0 && order.estado === "Listo" ? ` · cobrar ${orderMoney(due, order)}` : ""}</small></button>${action}</div>`;
+  }
+  function renderReady(active) {
+    const rows = active.filter((x) => x.estado === "Listo").sort((a, b) => new Date(a.actualizada || a.creada) - new Date(b.actualizada || b.creada));
+    $("#ready-count").textContent = rows.length;
+    $("#ready-list").innerHTML = rows.slice(0, 5).map((x) => { const days = daysSince(x.actualizada || x.creada); return homeRow(x, days <= 0 ? "Listo hoy" : days === 1 ? "Listo desde ayer" : `Esperando hace ${days} días`, `<button type="button" class="button" data-ready-message="${x.id}">Avisar</button>`); }).join("")
+      + (rows.length > 5 ? `<p class="muted">Y ${rows.length - 5} más en Órdenes.</p>` : "") || '<p class="muted">No hay equipos esperando al cliente.</p>';
+  }
+  function renderLate(active) {
+    const rows = active.filter((x) => x.estado !== "Listo" && daysSince(x.creada) >= 3).sort((a, b) => new Date(a.creada) - new Date(b.creada));
+    $("#home-late").hidden = !rows.length;
+    $("#late-list").innerHTML = rows.slice(0, 5).map((x) => homeRow(x, `${esc(x.estado || "Recibido")} · ${esc(x.falla || "Sin falla cargada")}`, `<span class="late-days">${daysSince(x.creada)} días</span>`)).join("") + (rows.length > 5 ? `<p class="muted">Y ${rows.length - 5} más en Órdenes.</p>` : "");
+  }
+  function openReadyMessage(orderId) {
+    const order = data.orders.find((x) => String(x.id) === String(orderId)); if (!order) return;
+    const due = Rules.balance(order), phone = whatsappPhone(order), address = data.settings.i30Address; const guild = order.tipo === "Gremio"; const name = guild ? orderPerson(order) : String(orderPerson(order)).trim().split(/\s+/)[0];
+    const message = [`Hola${name ? " " + name : ""}, tu ${order.modelo || "equipo"} ya está listo para retirar.`, due > 0 ? `Saldo a pagar: ${orderMoney(due, order)}` : "", address ? `Te esperamos en ${address}.` : "", `¿Cuándo pasás?\nOrden #${order.id}`].filter(Boolean).join("\n\n");
+    openModal("Avisar que está listo", `ORDEN #${order.id} · ${esc(order.modelo || "")}`, `${phone ? "" : '<p class="muted">Esta orden no tiene teléfono: en WhatsApp vas a elegir a quién mandárselo.</p>'}<div class="field"><label for="ready-text">Podés cambiarlo antes de mandarlo</label><textarea id="ready-text" class="delivery-text">${esc(message)}</textarea></div>`,
+      '<button class="button" type="button" data-close>Ahora no</button><button class="button primary" type="button" id="ready-send">Enviar por WhatsApp</button>');
+    $("#ready-send").addEventListener("click", () => { window.open(`https://wa.me/${phone}?text=${encodeURIComponent($("#ready-text").value)}`, "_blank", "noopener"); closeModal(); });
+  }
   function renderDashboard() {
     if (!$("#home-orders-list")) return;
-    const today = new Date(); today.setHours(0,0,0,0);
-    const income = data.cash.filter(x => x.sucursal === "i30" && x.tipo === "Ingreso" && new Date(x.creado) >= today);
     renderRestock();
     const active = data.orders.filter(x => x.negocio === "i30" && !["Entregado","No reparable","Cancelado"].includes(x.estado));
-    $("#home-income").textContent = formatCashSums(currencySums(income, x => x.importe));
-    $("#home-active").textContent = active.length;
-    $("#home-ready").textContent = active.filter(x => x.estado === "Listo").length;
+    $("#home-active").textContent = active.length === 1 ? "1 equipo en el taller" : `${active.length} equipos en el taller`;
+    renderDay(); renderReady(active); renderLate(active);
     const recent = [...active].filter(order => order.negocio === "i30").sort((a,b) => new Date(b.creada || 0) - new Date(a.creada || 0)).slice(0,8);
     $("#home-orders-list").innerHTML = recent.map(order => {
       const client = order.clientes?.nombre || order.cliente || order.gremio || "Cliente sin nombre";
@@ -1235,7 +1281,10 @@
     $("#home-new-order").addEventListener("click", () => openOrderForm());
     $("#home-price-search").addEventListener("input", (event) => renderHomePriceSearch(event.target.value));
     $("#home-blue-usd").addEventListener("input", updateBlueConversion);
-    $("#home-restock-send").addEventListener("click", sendRestockList); $("#home-backup").addEventListener("click", downloadDataBackup);
+    $("#home-restock-send").addEventListener("click", sendRestockList);
+    $("#day-hide").addEventListener("click", () => { amountsHidden = !amountsHidden; try { localStorage.setItem("gestion30_hide_amounts", amountsHidden ? "1" : "0"); } catch { /* sin almacenamiento */ } renderDay(); });
+    $("#day-bars").addEventListener("click", (event) => { const bar = event.target.closest("[data-day-text]"); if (bar) $("#day-detail").textContent = bar.dataset.dayText; });
+    $("#home-backup").addEventListener("click", downloadDataBackup);
     $("#home-view-orders").addEventListener("click", () => setView("ordenes"));
     $("#budget-add").addEventListener("click", () => notice("El formulario de presupuestos se incorpora en la siguiente etapa."));
     $("#new-client").addEventListener("click", () => openClientForm());
@@ -1274,7 +1323,7 @@
       else if(event.key==="?"||(event.key==="/"&&event.shiftKey)){event.preventDefault();notice("Atajos: F2 nueva orden · F4 buscar precios · F8 buscar clientes · F9 movimiento de caja. No funcionan mientras escribís.");}
     });
     document.addEventListener("click", (event) => {
-      const target = event.target.closest("[data-quick-state],[data-more-prices],[data-stock-move],[data-stock-edit],[data-claim-edit],[data-empty-add-price],[data-empty-bulk-price],[data-order],[data-client],[data-edit-client],[data-client-new-order],[data-edit-order],[data-open-order],[data-payment],[data-trash],[data-restore],[data-ticket],[data-edit-price],[data-toggle-price],[data-copy-price],[data-update-state],[data-costs],[data-add-photo],[data-sale-ticket], [data-whatsapp-order],[data-delivery-message],[data-add-part],[data-remove-part]");
+      const target = event.target.closest("[data-quick-state],[data-more-prices],[data-stock-move],[data-stock-edit],[data-claim-edit],[data-empty-add-price],[data-empty-bulk-price],[data-order],[data-client],[data-edit-client],[data-client-new-order],[data-edit-order],[data-open-order],[data-payment],[data-trash],[data-restore],[data-ticket],[data-edit-price],[data-toggle-price],[data-copy-price],[data-update-state],[data-costs],[data-add-photo],[data-sale-ticket], [data-whatsapp-order],[data-delivery-message],[data-ready-message],[data-add-part],[data-remove-part]");
       if (!target) return;
       if (target.dataset.quickState) openQuickStatePicker(target.dataset.quickState);
       else if (target.dataset.morePrices) { renderPrices.limit = (renderPrices.limit || 80) + 80; renderPrices($("#price-search").value); }
@@ -1291,6 +1340,7 @@
       else if (target.dataset.restore) restoreOrder(target.dataset.restore);
       else if (target.dataset.addPart) { const order = data.orders.find((x) => String(x.id) === target.dataset.addPart) || data.currentOrder; if (order) openPartForm(order); }
       else if (target.dataset.removePart) removePart(target.dataset.removePart);
+      else if (target.dataset.readyMessage) openReadyMessage(target.dataset.readyMessage);
       else if (target.dataset.deliveryMessage) openDeliveryMessage(target.dataset.deliveryMessage);
       else if (target.dataset.whatsappOrder) {
         const order = data.currentOrder && String(data.currentOrder.id) === target.dataset.whatsappOrder ? data.currentOrder : data.orders.find((row) => String(row.id) === target.dataset.whatsappOrder);

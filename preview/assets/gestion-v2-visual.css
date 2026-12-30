@@ -43,3 +43,40 @@
 
 /* Ajuste fino: encabezado de órdenes más bajo (el color de los botones lo define el color de marca elegido en Configuración) */
 #view-inicio .dashboard-recent .panel-heading{padding:14px 20px!important;min-height:0!important}
+/* Inicio: el día con barras, listos para retirar y atrasados */
+#view-inicio>.home-price-search{grid-column:1/4}
+#view-inicio>.dashboard-actions{order:2}
+#view-inicio>.home-block{margin:0;padding:18px 20px;min-width:0}
+#view-inicio>.home-day{order:3;grid-column:1/3}
+#view-inicio>.home-ready{order:3;grid-column:3/5}
+#view-inicio>.home-late{order:4;grid-column:1/-1}
+.home-block-head{display:flex;justify-content:space-between;align-items:center;gap:12px;min-height:32px}
+.home-block-head h2{margin:0;font-size:16px}
+.home-count{font-size:28px;line-height:1;font-variant-numeric:tabular-nums}
+.day-amount{display:block;font-size:34px;line-height:1.1;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+.day-compare{margin:4px 0 0;min-height:20px;font-size:14px;color:var(--muted)}
+.day-bars{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;margin:14px 0 10px}
+.day-bar{display:grid;grid-template-rows:18px 92px auto;justify-items:center;padding:0;border:0;background:none;color:var(--muted);font:inherit;font-size:12px;cursor:pointer}
+.day-value{font-size:12px;font-weight:650;white-space:nowrap;color:var(--ink)}
+.day-track{display:flex;align-items:flex-end;justify-content:center;width:100%;height:92px;border-bottom:1px solid var(--line)}
+.day-track i{width:min(24px,70%);border-radius:4px 4px 0 0;background:#a9b6cb}
+.day-bar:hover .day-track i,.day-bar:focus-visible .day-track i{background:#8494ae}
+.day-bar.is-today .day-track i{background:var(--blue)}
+.day-name{padding-top:6px;text-transform:capitalize}
+.day-bar.is-today .day-name{color:var(--ink);font-weight:700}
+.home-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px solid var(--line)}
+.home-row:last-child{border-bottom:0}
+.home-row-main{flex:1;min-width:0;min-height:44px;padding:0;border:0;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.home-row-main b,.home-row-main small{display:block}
+.home-row-main b{font-size:15px}
+.home-row-main small{margin-top:2px;color:var(--muted);font-size:13px}
+.late-days{white-space:nowrap;font-size:14px;font-weight:700;color:#b42318}
+body.theme-dark .late-days{color:#ff9a8f}
+body.theme-dark .day-value,body.theme-dark .day-bar.is-today .day-name{color:#f1f5fb}
+body.theme-dark .day-track i{background:#4d5f7c}
+@media(max-width:760px){
+  #view-inicio>.home-price-search,#view-inicio>.home-day,#view-inicio>.home-ready{grid-column:1/-1}
+  #view-inicio>.home-block{padding:16px}
+}
+.home-block-head .link-button{font-size:14px;font-weight:600;text-decoration:none}
+body.theme-dark #view-inicio #home-orders-list{background:transparent!important}

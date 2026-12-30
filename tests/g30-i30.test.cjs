@@ -64,3 +64,10 @@ test("el comprobante no se contradice sobre la garantía", () => {
   assert.doesNotMatch(app, /cubre solo el trabajo realizado/);
   assert.match(app, /Documento no válido como factura/);
 });
+
+test("Inicio compara el día con ayer y permite ocultar los montos", () => {
+  assert.match(html, /id="day-bars"/);
+  assert.match(html, /id="day-hide"/);
+  assert.match(app, /para igualarlo/);
+  assert.doesNotMatch(app, /#home-income/);
+});

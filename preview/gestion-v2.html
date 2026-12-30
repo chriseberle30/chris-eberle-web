@@ -31,7 +31,7 @@
     function ready() { return new Promise(function (resolve) { if (document.readyState !== "loading") resolve(); else document.addEventListener("DOMContentLoaded", resolve); }); }
     ready().then(function () { return library(0); })
       .then(function () { return load("assets/e30-gestion-domain.js?v=i30-1"); })
-      .then(function () { return load("assets/gestion-v2-dollar-prices.js?v=15"); })
+      .then(function () { return load("assets/gestion-v2-dollar-prices.js?v=16"); })
       .catch(function () {
         var text = document.querySelector("#loading-screen p"); if (!text) return;
         text.textContent = "No se pudo cargar el sistema. Revisá internet y volvé a intentar. ";
@@ -53,7 +53,7 @@ qz.security.setSignaturePromise(function(toSign){
   };
 });
 </script>
-  <link rel="stylesheet" href="assets/gestion-v2-visual.css">
+  <link rel="stylesheet" href="assets/gestion-v2-visual.css?v=2">
 </head>
 <body>
   <div id="notice" class="notice" role="status" hidden></div>
@@ -107,14 +107,18 @@ qz.security.setSignaturePromise(function(toSign){
             <div class="search-wrap"><span>⌕</span><input id="home-price-search" type="search" placeholder="Precio o repuesto. Ej.: batería 13" autocomplete="off"></div>
             <div id="home-price-results" class="home-price-results"><p class="muted">Escribí un modelo o servicio para buscar.</p></div>
           </div>
-          <div class="stats-row dashboard-stats">
-            <article class="stat-card"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>Ingresos de hoy</span><b id="home-income">$0</b></article>
-            <article class="stat-card"><span><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="2" width="14" height="20" rx="2"/><path d="M9 18h6"/></svg>Órdenes activas</span><b id="home-active">0</b></article>
-            <article class="stat-card"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg>Listas para entregar</span><b id="home-ready">0</b></article>
+          <div class="panel home-block home-day">
+            <div class="home-block-head"><h2>Cobrado hoy</h2><button id="day-hide" class="link-button" type="button" aria-pressed="false">Ocultar</button></div>
+            <strong id="day-amount" class="day-amount">$ 0</strong>
+            <p id="day-compare" class="day-compare"></p>
+            <div id="day-bars" class="day-bars" role="group" aria-label="Cobrado en los últimos 7 días"></div>
+            <p id="day-detail" class="muted" aria-live="polite"></p>
           </div>
+          <div class="panel home-block home-ready"><div class="home-block-head"><h2>Listos para retirar</h2><b id="ready-count" class="home-count">0</b></div><div id="ready-list"></div></div>
+          <div id="home-late" class="panel home-block home-late" hidden><div class="home-block-head"><h2>Necesitan atención</h2></div><p class="muted">Llevan 3 días o más sin terminarse</p><div id="late-list"></div></div>
           <div class="dashboard-actions"><button class="button primary" id="home-new-order">＋ Nueva orden</button></div>
           <div id="home-restock" class="panel home-restock" hidden><div class="home-restock-head"><h2>Para reponer</h2><button id="home-restock-send" class="button" type="button">Pedir por WhatsApp</button></div><div id="home-restock-list"></div></div>
-          <div class="panel table-panel dashboard-recent"><div class="panel-heading"><div><h2>Órdenes recientes</h2><p class="muted">Equipos en curso y listos para entregar</p></div><button type="button" class="button" id="home-view-orders">Ver todas</button></div><div id="home-orders-list" class="orders-list"></div></div>
+          <div class="panel table-panel dashboard-recent"><div class="panel-heading"><div><h2>Órdenes recientes</h2><p class="muted" id="home-active">Equipos en el taller</p></div><button type="button" class="button" id="home-view-orders">Ver todas</button></div><div id="home-orders-list" class="orders-list"></div></div>
         </section>
         <section id="view-presupuestos" class="view" hidden>
           <div class="panel table-panel"><div class="panel-heading"><div><h2>Presupuestos</h2><p class="muted">Módulo independiente de las órdenes de reparación</p></div><button class="button primary" id="budget-add">＋ Nuevo presupuesto</button></div><div id="budgets-list" class="orders-list"><div class="empty-state">El módulo de presupuestos se está preparando. Los presupuestos tendrán numeración, vigencia, historial e impresión independiente.</div></div></div>

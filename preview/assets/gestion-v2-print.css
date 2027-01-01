@@ -1,0 +1,239 @@
+/* Gestion30 · Ticket de 80 mm y comprobante A4.
+   Reglas separadas de las pantallas: cambiar el diseño de la app no modifica lo que se imprime. */
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+.print-area{display:none}
+@media print{:root{font-family:'DM Sans',system-ui,sans-serif;color:#182230;font-synthesis:none}body{margin:0;letter-spacing:-.012em}}
+
+.print-area{display:none}
+@media print{body>*{display:none!important}.print-area{display:block!important;width:72mm;margin:0;color:#000;font:12px/1.35 monospace}.print-area h2{font:700 15px monospace}.print-area hr{border:0;border-top:1px dashed #000}}
+@media print{
+  @page { size: 80mm auto; margin: 4mm; }
+  .print-area { width: 72mm !important; margin: 0 auto !important; color: #000 !important; font: 11px/1.4 Arial, sans-serif !important; }
+  .print-area .ticket { width: 100%; }
+  .print-area h2 { text-align: center; font-size: 16px; margin: 0 0 3px; }
+  .print-area h3 { text-align: center; font-size: 13px; margin: 8px 0; }
+  .print-area p { margin: 4px 0 8px; overflow-wrap: anywhere; }
+  .print-area hr { border: 0; border-top: 1px dashed #000; margin: 7px 0; }
+  .print-area b { font-weight: 700; }
+}
+.ticket-tracking{text-align:center;margin:8px 0}
+.ticket-tracking #tracking-qr{display:flex;justify-content:center;margin:6px auto}
+.ticket-tracking img{display:block;margin:auto}
+.ticket-tracking small{display:block;font-size:9px;margin-top:3px}
+@media print{.ticket-tracking{page-break-inside:avoid}.ticket-tracking img{width:28mm!important;height:28mm!important}}
+@media print{
+  @page{size:80mm auto;margin:4mm}
+  html,body{background:#fff!important}
+  body>*{display:none!important}
+  body>#print-area{display:block!important;width:72mm!important;margin:0 auto!important;padding:0!important;background:#fff!important;color:#000!important}
+  #print-area .ticket{width:100%!important;max-width:72mm!important;color:#000!important}
+}
+@media print{
+  @page { size:A4 portrait; margin:12mm; }
+  html,body { width:auto!important; min-height:0!important; margin:0!important; padding:0!important; background:#fff!important; }
+  body:has(#print-area.pdf-mode) > * { display:none!important; }
+  body:has(#print-area.pdf-mode) > #print-area.pdf-mode {
+    display:block!important; position:static!important; width:100%!important; max-width:none!important;
+    margin:0!important; padding:0!important; background:#fff!important; color:#172033!important;
+    font:10pt/1.35 Arial,Helvetica,sans-serif!important; -webkit-print-color-adjust:exact!important; print-color-adjust:exact!important;
+  }
+  #print-area.pdf-mode .ticket {
+    width:100%!important; max-width:none!important; margin:0 auto!important; padding:0!important;
+    color:#172033!important; font:10pt/1.35 Arial,Helvetica,sans-serif!important;
+  }
+  #print-area.pdf-mode .ticket-brand {
+    color:#fff!important; background:#14104c!important; padding:17px 20px 7px!important;
+    margin:0!important; text-align:left!important; font-size:21pt!important; line-height:1.15!important;
+    border-radius:10px 10px 0 0!important;
+  }
+  #print-area.pdf-mode .ticket-address {
+    color:#e6edff!important; background:#14104c!important; text-align:left!important;
+    padding:0 20px 5px!important; margin:0!important; font-size:9pt!important;
+  }
+  #print-area.pdf-mode .ticket-address:last-of-type { padding-bottom:15px!important; border-radius:0 0 10px 10px!important; }
+  #print-area.pdf-mode .ticket-kind {
+    color:#46648a!important; background:#eef3fb!important; border:0!important; border-left:4px solid #168bff!important;
+    text-align:left!important; padding:9px 13px!important; margin:15px 0 10px!important;
+    font-size:9pt!important; letter-spacing:1.1px!important; border-radius:4px!important;
+  }
+  #print-area.pdf-mode .ticket-order {
+    color:#14104c!important; text-align:left!important; font-size:25pt!important; margin:8px 0 2px!important;
+  }
+  #print-area.pdf-mode .ticket-date { color:#667085!important; text-align:left!important; margin:0 0 13px!important; font-size:9pt!important; }
+  #print-area.pdf-mode .ticket-rule { border:0!important; border-top:1px solid #dce3ed!important; margin:10px 0!important; }
+  #print-area.pdf-mode .ticket-section {
+    margin:8px 0!important; padding:9px 11px!important; background:#f5f7fb!important;
+    border:1px solid #e5eaf2!important; border-radius:7px!important; break-inside:avoid!important;
+  }
+  #print-area.pdf-mode .ticket-label { color:#46648a!important; font-size:8pt!important; letter-spacing:.8px!important; margin-bottom:4px!important; }
+  #print-area.pdf-mode .ticket-value { color:#172033!important; font-size:10pt!important; line-height:1.35!important; }
+  #print-area.pdf-mode .ticket-sub { color:#667085!important; font-size:9pt!important; }
+  #print-area.pdf-mode .ticket-money {
+    border:1px solid #dce3ed!important; border-radius:8px!important; padding:8px 12px!important; margin:8px 0 12px!important;
+    background:#fff!important; break-inside:avoid!important;
+  }
+  #print-area.pdf-mode .ticket-money-row { display:flex!important; justify-content:space-between!important; gap:12px!important; padding:5px 0!important; font-size:10pt!important; }
+  #print-area.pdf-mode .ticket-money-row strong { color:#172033!important; font-size:10pt!important; }
+  #print-area.pdf-mode .ticket-balance { color:#14104c!important; border-top:1px solid #dce3ed!important; margin-top:4px!important; padding-top:8px!important; font-size:12pt!important; }
+  #print-area.pdf-mode .ticket-balance strong { color:#14104c!important; font-size:13pt!important; }
+  #print-area.pdf-mode .ticket-terms { color:#344054!important; font-size:8.3pt!important; line-height:1.3!important; }
+  #print-area.pdf-mode .ticket-terms-list { color:#344054!important; font-size:8.1pt!important; line-height:1.28!important; padding-left:18px!important; margin:5px 0!important; }
+  #print-area.pdf-mode .ticket-terms-list li { padding:2px 0!important; break-inside:avoid!important; }
+  #print-area.pdf-mode .ticket-sign { color:#667085!important; text-align:center!important; margin:20px auto 10px!important; font-size:9pt!important; break-inside:avoid!important; }
+  #print-area.pdf-mode .ticket-sign-line { border-top:1px solid #98a2b3!important; width:65%!important; margin:0 auto 5px!important; }
+  #print-area.pdf-mode .ticket-tracking {
+    text-align:center!important; margin:10px auto!important; padding:10px!important; background:#f5f7fb!important;
+    border-radius:8px!important; break-inside:avoid!important;
+  }
+  #print-area.pdf-mode .ticket-tracking img { width:25mm!important; height:25mm!important; }
+  #print-area.pdf-mode .ticket-tracking b { display:block!important; color:#14104c!important; font-size:9pt!important; margin-top:5px!important; }
+  #print-area.pdf-mode .ticket-tracking small { color:#667085!important; font-size:8pt!important; }
+  #print-area.pdf-mode .ticket-thanks { color:#46648a!important; text-align:center!important; margin:12px 0 0!important; font-size:9pt!important; }
+}
+@media print{
+  body.pdf-ticket-mode > * { display:none!important; }
+  body.pdf-ticket-mode > #print-area.pdf-mode {
+    display:block!important; position:static!important; visibility:visible!important;
+    width:100%!important; max-width:none!important; height:auto!important; min-height:0!important;
+    overflow:visible!important; margin:0!important; padding:0!important;
+    background:#fff!important; color:#172033!important;
+    -webkit-print-color-adjust:exact!important; print-color-adjust:exact!important;
+  }
+  body.pdf-ticket-mode > #print-area.pdf-mode .ticket {
+    display:block!important; width:100%!important; max-width:none!important; min-width:0!important;
+    height:auto!important; max-height:none!important; overflow:visible!important;
+  }
+  body.pdf-ticket-mode > #print-area.pdf-mode .ticket-brand,
+  body.pdf-ticket-mode > #print-area.pdf-mode .ticket-address,
+  body.pdf-ticket-mode > #print-area.pdf-mode .ticket-kind,
+  body.pdf-ticket-mode > #print-area.pdf-mode .ticket-section,
+  body.pdf-ticket-mode > #print-area.pdf-mode .ticket-money,
+  body.pdf-ticket-mode > #print-area.pdf-mode .ticket-tracking {
+    -webkit-print-color-adjust:exact!important; print-color-adjust:exact!important;
+  }
+}
+@media print{
+  @page { size:A4 portrait; margin:8mm 10mm; }
+  body.pdf-ticket-mode > #print-area.pdf-mode,
+  body.pdf-ticket-mode > #print-area.pdf-mode .ticket {
+    font-size:9.7pt!important;
+    line-height:1.18!important;
+  }
+  body.pdf-ticket-mode > #print-area.pdf-mode .ticket-brand {
+    font-size:18.9pt!important;
+    line-height:1.05!important;
+    padding:8px 13px 4px!important;
+    border-radius:6px 6px 0 0!important;
+  }
+  body.pdf-ticket-mode > #print-area.pdf-mode .ticket-address {
+    font-size:8.5pt!important;
+    line-height:1.1!important;
+    padding:0 13px 2px!important;
+  }
+  body.pdf-ticket-mode > #print-area.pdf-mode .ticket-address:last-of-type {
+    padding-bottom:7px!important;
+  }
+  body.pdf-ticket-mode > #print-area.pdf-mode .ticket-kind {
+    font-size:8.8pt!important;
+    padding:5px 9px!important;
+    margin:7px 0 5px!important;
+  }
+  body.pdf-ticket-mode > #print-area.pdf-mode .ticket-order {
+    font-size:23.6pt!important;
+    margin:4px 0 1px!important;
+  }
+  body.pdf-ticket-mode > #print-area.pdf-mode .ticket-date {
+    font-size:8.5pt!important;
+    margin:0 0 6px!important;
+  }
+  body.pdf-ticket-mode > #print-area.pdf-mode .ticket-rule {
+    margin:5px 0!important;
+  }
+  body.pdf-ticket-mode > #print-area.pdf-mode .ticket-section {
+    margin:4px 0!important;
+    padding:5px 8px!important;
+    border-radius:5px!important;
+  }
+  body.pdf-ticket-mode > #print-area.pdf-mode .ticket-label {
+    font-size:8.0pt!important;
+    margin-bottom:2px!important;
+  }
+  body.pdf-ticket-mode > #print-area.pdf-mode .ticket-value {
+    font-size:9.7pt!important;
+    line-height:1.18!important;
+  }
+  body.pdf-ticket-mode > #print-area.pdf-mode .ticket-sub {
+    font-size:8.5pt!important;
+  }
+  body.pdf-ticket-mode > #print-area.pdf-mode .ticket-money {
+    padding:4px 8px!important;
+    margin:4px 0 6px!important;
+    border-radius:5px!important;
+  }
+  body.pdf-ticket-mode > #print-area.pdf-mode .ticket-money-row {
+    font-size:9.4pt!important;
+    padding:2px 0!important;
+  }
+  body.pdf-ticket-mode > #print-area.pdf-mode .ticket-money-row strong {
+    font-size:9.4pt!important;
+  }
+  body.pdf-ticket-mode > #print-area.pdf-mode .ticket-balance {
+    font-size:11.2pt!important;
+    margin-top:2px!important;
+    padding-top:4px!important;
+  }
+  body.pdf-ticket-mode > #print-area.pdf-mode .ticket-balance strong {
+    font-size:11.8pt!important;
+  }
+  body.pdf-ticket-mode > #print-area.pdf-mode .ticket-terms {
+    font-size:8.1pt!important;
+    line-height:1.12!important;
+    margin-bottom:2px!important;
+  }
+  body.pdf-ticket-mode > #print-area.pdf-mode .ticket-terms-list {
+    font-size:7.7pt!important;
+    line-height:1.12!important;
+    padding-left:14px!important;
+    margin:2px 0!important;
+  }
+  body.pdf-ticket-mode > #print-area.pdf-mode .ticket-terms-list li {
+    padding:0!important;
+    margin:0 0 1px!important;
+  }
+  body.pdf-ticket-mode > #print-area.pdf-mode .ticket-sign {
+    font-size:8.3pt!important;
+    margin:8px auto 4px!important;
+  }
+  body.pdf-ticket-mode > #print-area.pdf-mode .ticket-sign-line {
+    margin:0 auto 3px!important;
+  }
+  body.pdf-ticket-mode > #print-area.pdf-mode .ticket-tracking {
+    padding:4px!important;
+    margin:4px auto!important;
+    border-radius:5px!important;
+  }
+  body.pdf-ticket-mode > #print-area.pdf-mode .ticket-tracking img {
+    width:17mm!important;
+    height:17mm!important;
+    margin:1px auto!important;
+  }
+  body.pdf-ticket-mode > #print-area.pdf-mode .ticket-tracking b {
+    font-size:8.3pt!important;
+    margin-top:2px!important;
+  }
+  body.pdf-ticket-mode > #print-area.pdf-mode .ticket-tracking small {
+    font-size:7.7pt!important;
+  }
+  body.pdf-ticket-mode > #print-area.pdf-mode .ticket-thanks {
+    font-size:8.3pt!important;
+    margin:5px 0 0!important;
+  }
+}
+.ticket-logo{display:block;max-width:44mm;max-height:17mm;object-fit:contain;margin:0 auto 3mm}
+@media print{
+  body.pdf-ticket-mode > #print-area.pdf-mode .ticket-address { padding-top:3px!important; margin-top:-1px!important; }
+  body.pdf-ticket-mode > #print-area.pdf-mode .ticket-balance:first-child { border-top:0!important; margin-top:0!important; padding-top:0!important; }
+  body.pdf-ticket-mode > #print-area.pdf-mode .ticket-address-last { padding-bottom:9px!important; border-radius:0 0 6px 6px!important; }
+  body.pdf-ticket-mode > #print-area.pdf-mode .ticket-sign-line { margin-top:48px!important; }
+}

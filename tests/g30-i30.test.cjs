@@ -107,3 +107,21 @@ test("los listados no tienen un tope fijo que recorte los totales", () => {
   assert.doesNotMatch(app, /\.limit\((500|1000|1500|2000|3000)\)\.?\s*,/);
   assert.match(app, /fetchPages\(\(\) => ordersQuery\(trash, search\)\)/);
 });
+
+test("todas las pantallas del menú tienen título", () => {
+  const titles = app.match(/const titles = \{([^}]*)\}/)[1];
+  [...html.matchAll(/data-view="(\w+)"/g)].forEach(([, view]) => assert.match(titles, new RegExp(`${view}:`), view));
+});
+
+test("el diseño de pantalla no alcanza a lo que se imprime", () => {
+  const screen = fs.readFileSync(path.join(__dirname, "../preview/assets/gestion-v2-dollar-prices.css"), "utf8");
+  assert.match(html, /gestion-v2-dollar-prices\.css\?v=\d+" media="screen"/);
+  assert.match(html, /gestion-v2-print\.css/);
+  assert.doesNotMatch(screen, /@media print/);
+  assert.ok(screen.split("!important").length - 1 <= 1);
+});
+
+test("un listado que falla no se confunde con uno vacío", () => {
+  assert.match(app, /emptyState\("orders", "No hay órdenes activas/);
+  assert.match(app, /data-retry/);
+});

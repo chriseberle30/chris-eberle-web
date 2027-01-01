@@ -414,7 +414,7 @@
   }
   function renderPrices(search = "") {
     const words = search.toLocaleLowerCase("es-AR").split(/\s+/).filter(Boolean);
-    const category = (document.querySelector(".filter-chip.active")?.dataset.priceCategory || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+    const category = (document.querySelector("#view-precios .filter-chip.active")?.dataset.priceCategory || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "");
     const collator = new Intl.Collator("es-AR", { numeric: true, sensitivity: "base" });
     const rows = data.prices.filter((price) => {
       const haystack = `${price.marca || ""} ${price.modelo || ""} ${price.servicio || ""}`.toLocaleLowerCase("es-AR").normalize("NFD").replace(/[\u0300-\u036f]/g, "");
@@ -1623,7 +1623,7 @@
     $("#client-search").addEventListener("input", (event) => renderClients(event.target.value));
     $("#price-search").addEventListener("focus", () => document.body.classList.add("price-searching"));
     $("#price-search").addEventListener("blur", () => document.body.classList.remove("price-searching"));
-    $("#price-search").addEventListener("input", (event) => { renderPrices.limit = 80; renderPrices(event.target.value); }); $$(".filter-chip").forEach((chip) => chip.addEventListener("click", () => { $$(".filter-chip").forEach(x => x.classList.toggle("active", x === chip)); renderPrices.limit = 80; renderPrices($("#price-search").value); }));
+    $("#price-search").addEventListener("input", (event) => { renderPrices.limit = 80; renderPrices(event.target.value); }); $$("#view-precios .filter-chip").forEach((chip) => chip.addEventListener("click", () => { $$("#view-precios .filter-chip").forEach(x => x.classList.toggle("active", x === chip)); renderPrices.limit = 80; renderPrices($("#price-search").value); }));
     document.addEventListener("click", (event) => { const row = event.target.closest(".price-row"); if (row && !event.target.closest("button")) row.classList.toggle("open"); });
     document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && $("#app").hidden === false) { loadBlueQuote(); if (Date.now() - (refresh.last || 0) > 20000) refresh(); } });
   }

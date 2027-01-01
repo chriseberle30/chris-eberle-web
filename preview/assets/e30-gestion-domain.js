@@ -62,7 +62,41 @@
     const known = new Set((knownIds || []).map(String));
     return (rows || []).find((row) => !known.has(String(row.id)) && amount(row.importe) === amount(payment.importe) && row.medio === payment.medio) || null;
   }
+  // Mensajes: si un dato está vacío, no sale el párrafo que lo usa (por ejemplo, el saldo cuando ya pagó).
+  const MESSAGE_VARIABLES = ["cliente", "equipo", "saldo", "garantia", "condiciones", "link", "direccion", "horario", "orden"];
+  const DEFAULT_MESSAGES = {
+    listo: "Hola {cliente}, tu {equipo} ya está listo para retirar.\n\nSaldo a pagar: {saldo}\n\nTe esperamos en {direccion}.\n\nHorario: {horario}\n\n¿Cuándo pasás?\nOrden #{orden}",
+    entrega: "Hola {cliente}, ¡gracias por confiar en i30!\n\nTu {equipo} tiene garantía hasta el {garantia}. {condiciones}\n\n¿Nos dejás tu opinión en Google? Es un minuto y nos ayuda mucho:\n{link}\n\nCualquier cosa, escribinos por acá.\nOrden #{orden}",
+  };
+  function unknownVariables(template) { return [...new Set((String(template || "").match(/\{[^{}\n]*\}/g) || []).filter((x) => !MESSAGE_VARIABLES.includes(x.slice(1, -1))))]; }
+  function fillMessage(template, values) {
+    const value = (name) => clean(values[name]);
+    return String(template || "").replace(/\r/g, "").split(/\n\s*\n/)
+      .filter((part) => !MESSAGE_VARIABLES.some((name) => name !== "cliente" && part.includes(`{${name}}`) && !value(name)))
+      .map((part) => (value("cliente") ? part : part.replace(/ ?\{cliente\}/g, "")).replace(/\{(\w+)\}/g, (all, name) => MESSAGE_VARIABLES.includes(name) ? value(name) : all).trim())
+      .filter(Boolean).join("\n\n");
+  }
+  // Garantía por tipo de trabajo. Si la orden tiene varios, vale la más larga; sin dato propio, la general.
+  const JOB_TYPES = [
+    { key: "pantalla", label: "Pantalla", test: /pantalla|modulo|display/ },
+    { key: "bateria", label: "Batería", test: /bateria/ },
+    { key: "tapa", label: "Tapa trasera", test: /tapa|cristal trasero|vidrio trasero/ },
+    { key: "carga", label: "Carga y pin", test: /no carga|\bpin\b|flex de carga/ },
+    { key: "camara", label: "Cámara", test: /camara/ },
+    { key: "placa", label: "Placa y encendido", test: /placa|no enciende|reinicia/ },
+    { key: "audio", label: "Audio", test: /audio|parlante|auricular|microfono/ },
+    { key: "faceid", label: "Face ID", test: /face ?id/ },
+    { key: "software", label: "Software y mantenimiento", test: /software|limpieza|mantenimiento/ },
+  ];
+  const plain = (value) => clean(value).toLocaleLowerCase("es-AR").normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  function jobTypes(fault) { return JOB_TYPES.filter((type) => type.test.test(plain(fault))).map((type) => type.key); }
+  function warrantyFor(settings, fault) {
+    const days = (value) => value == null || clean(value) === "" || !Number.isFinite(Number(value)) ? null : Math.max(0, Math.round(Number(value)));
+    const general = days(settings?.warrantyDays) ?? 30;
+    const types = jobTypes(fault);
+    return types.length ? Math.max(...types.map((key) => days(settings?.[`warranty_${key}`]) ?? general)) : general;
+  }
   function searchText(row) { return [row.id, row.nombre, row.cliente, row.telefono, row.modelo, row.falla, row.gremio].filter(Boolean).join(" ").toLocaleLowerCase("es-AR"); }
-  return { BRANCHES, ORDER_STATES, PAYMENT_METHODS, validateClient, validateOrder, validatePayment, paid, balance, isVoid, mergeSettings, isUncertain, findSavedPayment, searchText, normalizedPhone };
+  return { BRANCHES, ORDER_STATES, PAYMENT_METHODS, validateClient, validateOrder, validatePayment, paid, balance, isVoid, mergeSettings, isUncertain, findSavedPayment, MESSAGE_VARIABLES, DEFAULT_MESSAGES, unknownVariables, fillMessage, JOB_TYPES, jobTypes, warrantyFor, searchText, normalizedPhone };
 });
 

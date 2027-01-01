@@ -57,7 +57,7 @@ test("un repuesto comprado no toca el stock y uno propio sí", () => {
 
 test("al entregar se ofrece el mensaje y a gremio no se le pide reseña", () => {
   assert.match(app, /if \(justDelivered\) openDeliveryMessage/);
-  assert.match(app, /!guild && link \?/);
+  assert.match(app, /link: kind === "listo" \? trackingUrl\(order\) : guild \? "" : settings\.i30Review/);
 });
 
 test("el comprobante no se contradice sobre la garantía", () => {
@@ -124,4 +124,27 @@ test("el diseño de pantalla no alcanza a lo que se imprime", () => {
 test("un listado que falla no se confunde con uno vacío", () => {
   assert.match(app, /emptyState\("orders", "No hay órdenes activas/);
   assert.match(app, /data-retry/);
+});
+
+const sample = { cliente: "Ana", equipo: "iPhone 13", orden: 7, saldo: "$ 10", garantia: "01/02/2027", condiciones: "No cubre golpes.", link: "https://x.test", direccion: "Calle 1", horario: "9 a 18" };
+test("los mensajes completan sus datos y omiten el párrafo que quedó sin dato", () => {
+  assert.equal(Rules.fillMessage("Hola {cliente}, tu {equipo}.\n\nSaldo: {saldo}\n\nChau", sample), "Hola Ana, tu iPhone 13.\n\nSaldo: $ 10\n\nChau");
+  assert.equal(Rules.fillMessage("Hola {cliente}, tu {equipo}.\n\nSaldo: {saldo}\n\nChau", { ...sample, cliente: "", saldo: "" }), "Hola, tu iPhone 13.\n\nChau");
+  Object.values(Rules.DEFAULT_MESSAGES).forEach((text) => assert.doesNotMatch(Rules.fillMessage(text, sample), /[{}]/));
+});
+
+test("un dato inexistente o privado no se puede usar en un mensaje", () => {
+  assert.deepEqual(Rules.unknownVariables("{cliente} {costo} {notas} {costo}"), ["{costo}", "{notas}"]);
+  assert.equal(Rules.fillMessage("Dato {costo}", { ...sample, costo: 500 }), "Dato {costo}");
+});
+
+test("la garantía predeterminada depende del tipo de trabajo", () => {
+  const settings = { warrantyDays: 30, warranty_pantalla: "90", warranty_software: "0", warranty_bateria: "" };
+  assert.equal(Rules.warrantyFor(settings, "Pantalla"), 90);
+  assert.equal(Rules.warrantyFor(settings, "Batería"), 30);
+  assert.equal(Rules.warrantyFor(settings, "Software"), 0);
+  assert.equal(Rules.warrantyFor(settings, "Software, Pantalla"), 90);
+  assert.equal(Rules.warrantyFor(settings, "Otra cosa"), 30);
+  assert.equal(Rules.warrantyFor({}, ""), 30);
+  assert.equal(Rules.warrantyFor({ warrantyDays: 0 }, ""), 0);
 });

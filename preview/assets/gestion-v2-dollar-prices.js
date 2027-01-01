@@ -57,7 +57,12 @@
   }
 
   async function loadOrders({ trash = false, search = "" } = {}) {
-    let query = sb.from("ordenes").select("*,pagos(id,importe,medio,creado),clientes(id,nombre,telefono)").order("id", { ascending: false }).limit(500);
+    const { data: rows, error } = await fetchPages(() => ordersQuery(trash, search));
+    if (error) throw error;
+    return rows || [];
+  }
+  function ordersQuery(trash, search) {
+    let query = sb.from("ordenes").select("*,pagos(id,importe,medio,creado),clientes(id,nombre,telefono)").order("id", { ascending: false });
     query = trash ? query.not("borrada", "is", null) : query.is("borrada", null);
     query = query.eq("negocio", "i30");
     const idSearch = search.trim();
@@ -66,10 +71,18 @@
       const safe = word.replace(/[(),.*%_]/g, " ").trim(); if (!safe) continue;
       const idClause = /^\d+$/.test(safe) ? `id.eq.${Number(safe)},` : "";
       query = query.or(`${idClause}cliente.ilike.%${safe}%,telefono.ilike.%${safe}%,modelo.ilike.%${safe}%,falla.ilike.%${safe}%,gremio.ilike.%${safe}%`);
+  // Trae todas las páginas: con un tope fijo, los totales quedaban cortos sin avisar.
+  async function fetchPages(build, size = 500) {
+    const rows = new Map();
+    for (let from = 0; ; from += size) {
+      const { data: page, error } = await build().range(from, from + size - 1);
+      if (error) return { data: null, error };
+      (page || []).forEach((row) => rows.set(String(row.id), row));
+      if ((page || []).length < size) return { data: [...rows.values()], error: null };
     }
-    const { data: rows, error } = await query;
-    if (error) throw error;
-    return rows || [];
+  }
+    }
+    return query;
   }
   // La búsqueda solo cambia lo que se lista; data.orders conserva todas las órdenes para totales, inicio y respaldo.
   async function showOrders() {
@@ -90,13 +103,13 @@
       refresh.last = Date.now(); setConnected("", "Actualizando…");
       const [orders, clients, prices, trash, cash, stockItems, sales, claims] = await Promise.all([
         loadOrders(),
-        sb.from("clientes").select("id,nombre,telefono,email,notas,creada,actualizada").order("nombre").limit(1000),
-        sb.from("precios").select("id,marca,modelo,servicio,precio,precio_usd,activo").order("modelo").limit(3000),
+        fetchPages(() => sb.from("clientes").select("id,nombre,telefono,email,notas,creada,actualizada").order("nombre").order("id")),
+        fetchPages(() => sb.from("precios").select("id,marca,modelo,servicio,precio,precio_usd,activo").order("modelo").order("id")),
         loadOrders({ trash: true }),
-        sb.from("caja_movimientos").select("*").order("creado",{ascending:false}).limit(1500),
-        sb.from("stock_items").select("*").order("nombre").limit(2000),
-        sb.from("ventas").select("*,venta_items(*)").order("creado",{ascending:false}).limit(1000),
-        sb.from("reclamos_garantia").select("*,ordenes(id,modelo,cliente,gremio,negocio,garantia_dias)").order("creado",{ascending:false}).limit(1000),
+        fetchPages(() => sb.from("caja_movimientos").select("*").eq("sucursal","i30").order("creado",{ascending:false}).order("id",{ascending:false})),
+        fetchPages(() => sb.from("stock_items").select("*").order("nombre").order("id")),
+        fetchPages(() => sb.from("ventas").select("*,venta_items(*)").eq("sucursal","i30").order("creado",{ascending:false}).order("id",{ascending:false})),
+        fetchPages(() => sb.from("reclamos_garantia").select("*,ordenes(id,modelo,cliente,gremio,negocio,garantia_dias)").order("creado",{ascending:false}).order("id",{ascending:false})),
       ]);
       if (clients.error) throw clients.error;
       if (prices.error) throw prices.error;

@@ -233,6 +233,22 @@
     return Math.abs(usd - due) <= 0.0101 ? due : usd;
   }
   // ---- iPhones para vender ----
+  // Colores de fábrica por modelo, del 11 en adelante. Cada clave es el modelo sin "iPhone" ni espacios.
+  const PHONE_COLORS = Object.fromEntries([
+    ["11", "Negro, Blanco, Verde, Amarillo, Morado, Rojo"], ["11pro 11promax", "Gris espacial, Plata, Oro, Verde medianoche"],
+    ["se2 se2020", "Negro, Blanco, Rojo"], ["se3 se2022", "Medianoche, Blanco estelar, Rojo"],
+    ["12 12mini", "Negro, Blanco, Azul, Verde, Morado, Rojo"], ["12pro 12promax", "Grafito, Plata, Oro, Azul pacífico"],
+    ["13 13mini", "Medianoche, Blanco estelar, Azul, Rosa, Verde, Rojo"], ["13pro 13promax", "Grafito, Plata, Oro, Azul sierra, Verde alpino"],
+    ["14 14plus", "Medianoche, Blanco estelar, Azul, Morado, Amarillo, Rojo"], ["14pro 14promax", "Negro espacial, Plata, Oro, Morado oscuro"],
+    ["15 15plus", "Negro, Azul, Verde, Amarillo, Rosa"], ["15pro 15promax", "Titanio negro, Titanio blanco, Titanio azul, Titanio natural"],
+    ["16 16plus", "Negro, Blanco, Rosa, Verde azulado, Ultramarino"], ["16pro 16promax", "Titanio negro, Titanio blanco, Titanio natural, Titanio desierto"], ["16e", "Negro, Blanco"],
+    ["17", "Negro, Blanco, Azul neblina, Salvia, Lavanda"], ["17pro 17promax", "Plata, Naranja cósmico, Azul profundo"], ["air 17air", "Negro espacial, Blanco nube, Oro claro, Azul cielo"], ["17e", "Negro, Blanco, Rosa"],
+    ["18pro 18promax", "Negro, Plata, Glaciar, Borgoña"],
+  ].flatMap(([keys, colors]) => keys.split(" ").map((key) => [key, colors.split(", ")])));
+  function phoneColors(model) {
+    const key = plain(model).replace(/apple|iphone/g, "").replace(/\b(\d+) ?gb\b/g, "").replace(/[^a-z0-9]/g, "").replace(/^i(?=\d)/, "").replace(/^(\d{2})pm$/, "$1promax").replace(/^(\d{2})p$/, "$1pro");
+    return Object.hasOwn(PHONE_COLORS, key) ? PHONE_COLORS[key] : [];
+  }
   const phoneName = (x) => [x.modelo, x.capacidad, x.color].map(clean).filter(Boolean).join(" ");
   // La venta con la misma forma que una orden entregada: así saldo, deuda y garantía usan una sola regla. El equipo tomado cuenta como pago.
   function phoneSale(x) {
@@ -267,6 +283,6 @@
     return phones.map((x) => [`📱 *${phoneName(x)}*`, [x.condicion, x.bateria ? `batería ${x.bateria}%` : ""].filter(Boolean).join(" · "), clean(x.detalles), `Precio: *${format(x.precio, x.precio_moneda)}*`].filter(Boolean).join("\n")).join("\n\n──────────\n\n");
   }
   function searchText(row) { return [row.id, row.nombre, row.cliente, row.telefono, row.modelo, row.falla, row.gremio].filter(Boolean).join(" ").toLocaleLowerCase("es-AR"); }
-  return { BRANCHES, ORDER_STATES, PAYMENT_METHODS, validateClient, validateOrder, validatePayment, paid, balance, isVoid, mergeSettings, isUncertain, findSavedPayment, MESSAGE_VARIABLES, DEFAULT_MESSAGES, unknownVariables, fillMessage, JOB_TYPES, jobTypes, warrantyFor, sumMoney, toPesos, orderProfit, isPartPurchase, fixedCostOf, fixedCostsBetween, financeReport, periodRange, profitResult, groupProfit, debtors, deliveredAt, searchAll, warrantyEnd, customerSummary, guildAccounts, splitPayment, pesosToUsd, phoneName, phoneSale, validatePhone, phonePayment, searchPhones, phoneListText, searchText, normalizedPhone };
+  return { BRANCHES, ORDER_STATES, PAYMENT_METHODS, validateClient, validateOrder, validatePayment, paid, balance, isVoid, mergeSettings, isUncertain, findSavedPayment, MESSAGE_VARIABLES, DEFAULT_MESSAGES, unknownVariables, fillMessage, JOB_TYPES, jobTypes, warrantyFor, sumMoney, toPesos, orderProfit, isPartPurchase, fixedCostOf, fixedCostsBetween, financeReport, periodRange, profitResult, groupProfit, debtors, deliveredAt, searchAll, warrantyEnd, customerSummary, guildAccounts, splitPayment, pesosToUsd, phoneColors, phoneName, phoneSale, validatePhone, phonePayment, searchPhones, phoneListText, searchText, normalizedPhone };
 });
 

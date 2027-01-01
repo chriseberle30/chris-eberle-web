@@ -304,3 +304,8 @@ test("iPhone: valida los datos y la lista para clientes no muestra costo, IMEI n
   assert.match(text, /──/); assert.doesNotMatch(text, /300|3500|INTERNO/);
   assert.equal(Rules.searchPhones([soldPhone()], "000011").length, 1); assert.equal(Rules.searchPhones([soldPhone()], "13 azul").length, 1);
 });
+test("iPhone: colores de fábrica según el modelo, desde el 11", () => {
+  assert.deepEqual(Rules.phoneColors("iPhone 15 Pro Max"), Rules.phoneColors("15pm")); assert.ok(Rules.phoneColors("13").includes("Medianoche")); assert.ok(Rules.phoneColors("iPhone 13 Pro 128 GB").includes("Azul sierra"));
+  ["11", "11 Pro", "12 mini", "14 Plus", "16e", "17", "iPhone Air", "18 Pro"].forEach((x) => assert.ok(Rules.phoneColors(x).length, x));
+  ["iPhone X", "iPhone 8", "Samsung A54", "", "constructor"].forEach((x) => assert.deepEqual(Rules.phoneColors(x), [], x));
+});

@@ -96,7 +96,77 @@
     const types = jobTypes(fault);
     return types.length ? Math.max(...types.map((key) => days(settings?.[`warranty_${key}`]) ?? general)) : general;
   }
+  // ---- Ganancias ----
+  // Dos cuentas distintas, y en cada una el repuesto y el gasto fijo se restan una sola vez:
+  //   Plata en caja: lo que entró menos lo que salió, según Caja.
+  //   Ganancia: trabajos entregados menos sus costos, menos los gastos del negocio. Los repuestos comprados y los
+  //   gastos fijos pagados que figuran en Caja no se vuelven a restar: ya están en el costo de la orden y en los gastos fijos.
+  const sumMoney = (rows, getter) => rows.reduce((sum, row) => { const value = Number(getter(row)) || 0; if ((row?.moneda || "ARS") === "USD") sum.usd += value; else sum.ars += value; return sum; }, { ars: 0, usd: 0 });
+  const toPesos = (sums, rate) => sums.usd ? (rate > 0 ? sums.ars + sums.usd * rate : NaN) : sums.ars;
+  const orderProfit = (order) => (Number(order.total) || 0) - (Number(order.costo) || 0);
+  const isPartPurchase = (row) => Boolean(row.orden_id) || /repuesto|stock|mercader|insumo|proveedor/.test(plain(row.categoria)) || /repuesto|orden #?\d/.test(plain(row.concepto));
+  const SMALL_WORDS = new Set(["del", "las", "los", "local", "gasto", "gastos", "pago", "fijo", "fijos", "mes", "mensual", "para", "por", "con"]);
+  function fixedCostOf(row, fixedCosts) {
+    const words = plain(row.concepto).split(/[^a-z0-9]+/);
+    return (fixedCosts || []).find((cost) => { const key = plain(cost.nombre).split(/[^a-z0-9]+/).find((word) => word.length > 2 && !SMALL_WORDS.has(word)); return key && words.includes(key); }) || null;
+  }
+  function fixedCostsBetween(fixedCosts, start, end) {
+    const monthly = (fixedCosts || []).reduce((sum, x) => sum + (Number(x.importe) || 0), 0); let total = 0;
+    for (let month = new Date(start.getFullYear(), start.getMonth(), 1); month < end; month = new Date(month.getFullYear(), month.getMonth() + 1, 1)) {
+      const next = new Date(month.getFullYear(), month.getMonth() + 1, 1), days = (from, to) => Math.round((to - from) / 86400000);
+      total += monthly * days(Math.max(month, start), Math.min(next, end)) / days(month, next);
+    }
+    return total;
+  }
+  const deliveredAt = (order) => order.entregada || order.creada;
+  function financeReport({ orders, cash, sales, fixedCosts, start, end, rate }) {
+    const within = (value) => { const d = new Date(value); return d >= start && d < end; };
+    const delivered = orders.filter((x) => x.negocio === "i30" && x.estado === "Entregado" && within(deliveredAt(x)));
+    const costed = delivered.filter((x) => x.costos_cargados), uncosted = delivered.filter((x) => !x.costos_cargados);
+    const soldItems = sales.filter((x) => x.sucursal === "i30" && within(x.creado));
+    const moves = cash.filter((x) => x.sucursal === "i30" && within(x.creado));
+    const income = moves.filter((x) => x.tipo === "Ingreso"), out = moves.filter((x) => x.tipo === "Egreso");
+    const parts = out.filter(isPartPurchase), rest = out.filter((x) => !isPartPurchase(x));
+    const fixedPaid = rest.filter((x) => fixedCostOf(x, fixedCosts)), otherCosts = rest.filter((x) => !fixedCostOf(x, fixedCosts));
+    const pesos = (rows, getter) => toPesos(sumMoney(rows, getter), rate), amountOf = (x) => x.importe;
+    const jobsTotal = pesos(costed, (x) => x.total), jobsCost = pesos(costed, (x) => x.costo);
+    const salesTotal = pesos(soldItems, (x) => x.total), salesCost = pesos(soldItems, (x) => x.costo_total);
+    const gross = jobsTotal - jobsCost + salesTotal - salesCost, fixed = fixedCostsBetween(fixedCosts, start, end), others = pesos(otherCosts, amountOf);
+    const collected = pesos(income, amountOf), partsPaid = pesos(parts, amountOf), expensesPaid = pesos(rest, amountOf);
+    return {
+      delivered, costed, uncosted, sales: soldItems, income, parts, expenses: rest, fixedPaid, otherCosts,
+      cash: { collected, parts: partsPaid, expenses: expensesPaid, left: collected - partsPaid - expensesPaid },
+      profit: { jobsTotal, jobsCost, salesTotal, salesCost, gross, fixed, others, net: gross - fixed - others },
+    };
+  }
+  function periodRange(mode, offset, now, from, to) {
+    const day = (d, n = 0) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n), today = day(now); let start, end, before;
+    if (mode === "hoy") { start = day(today, offset); end = day(start, 1); before = day(start, -1); }
+    else if (mode === "semana") { start = day(today, -((today.getDay() + 6) % 7) + offset * 7); end = day(start, 7); before = day(start, -7); }
+    else if (mode === "rango") { const read = (x) => { const [y, m, d] = String(x).split("-").map(Number); return new Date(y, m - 1, d); }; start = read(from); end = day(read(to), 1); before = day(start, -Math.round((end - start) / 86400000)); }
+    else { start = new Date(now.getFullYear(), now.getMonth() + offset, 1); end = new Date(now.getFullYear(), now.getMonth() + offset + 1, 1); before = new Date(start.getFullYear(), start.getMonth() - 1, 1); }
+    // Si el período no terminó, se compara contra la misma cantidad de días del anterior.
+    const current = now >= start && now < end, elapsed = Math.round((day(today, 1) - start) / 86400000);
+    const beforeEnd = current ? new Date(Math.min(start, day(before, elapsed))) : start;
+    return { start, end, current, before: { start: before, end: beforeEnd } };
+  }
+  function groupProfit(orders, by, rate) {
+    const name = { trabajo: (x) => { const types = jobTypes(x.falla); return types.length > 1 ? "Varios trabajos" : JOB_TYPES.find((t) => t.key === types[0])?.label || "Otros"; }, modelo: (x) => clean(x.modelo) || "Sin modelo", tipo: (x) => x.tipo === "Gremio" ? "Gremio" : "Particular", gremio: (x) => clean(x.gremio) || "Sin nombre" }[by];
+    const groups = new Map();
+    orders.filter((x) => by !== "gremio" || x.tipo === "Gremio").forEach((x) => { const key = plain(name(x)); if (!groups.has(key)) groups.set(key, { name: name(x), rows: [] }); groups.get(key).rows.push(x); });
+    return [...groups.values()].map((g) => { const profit = toPesos(sumMoney(g.rows, orderProfit), rate); return { ...g, count: g.rows.length, profit, average: profit / g.rows.length }; }).sort((a, b) => b.profit - a.profit || b.count - a.count);
+  }
+  // Deuda real: equipo ya entregado y sin pagar. Lo que sigue en el taller se cobra al retirar y va aparte.
+  function debtors(orders) {
+    const groups = new Map(), owing = orders.filter((x) => x.negocio === "i30" && balance(x) > 0);
+    owing.filter((x) => x.estado === "Entregado").forEach((x) => {
+      const person = clean(x.tipo === "Gremio" ? x.gremio || x.cliente : x.clientes?.nombre || x.cliente) || "Sin nombre", key = x.tipo !== "Gremio" && x.cliente_id ? `c${x.cliente_id}` : `${x.tipo === "Gremio" ? "g" : "p"}${plain(person)}`;
+      if (!groups.has(key)) groups.set(key, { key, name: person, guild: x.tipo === "Gremio", rows: [], since: deliveredAt(x) });
+      const g = groups.get(key); g.rows.push(x); if (new Date(deliveredAt(x)) < new Date(g.since)) g.since = deliveredAt(x);
+    });
+    return { people: [...groups.values()].map((g) => ({ ...g, owed: sumMoney(g.rows, balance) })).sort((a, b) => new Date(a.since) - new Date(b.since)), inShop: owing.filter((x) => x.estado !== "Entregado") };
+  }
   function searchText(row) { return [row.id, row.nombre, row.cliente, row.telefono, row.modelo, row.falla, row.gremio].filter(Boolean).join(" ").toLocaleLowerCase("es-AR"); }
-  return { BRANCHES, ORDER_STATES, PAYMENT_METHODS, validateClient, validateOrder, validatePayment, paid, balance, isVoid, mergeSettings, isUncertain, findSavedPayment, MESSAGE_VARIABLES, DEFAULT_MESSAGES, unknownVariables, fillMessage, JOB_TYPES, jobTypes, warrantyFor, searchText, normalizedPhone };
+  return { BRANCHES, ORDER_STATES, PAYMENT_METHODS, validateClient, validateOrder, validatePayment, paid, balance, isVoid, mergeSettings, isUncertain, findSavedPayment, MESSAGE_VARIABLES, DEFAULT_MESSAGES, unknownVariables, fillMessage, JOB_TYPES, jobTypes, warrantyFor, sumMoney, toPesos, orderProfit, isPartPurchase, fixedCostOf, fixedCostsBetween, financeReport, periodRange, groupProfit, debtors, deliveredAt, searchText, normalizedPhone };
 });
 

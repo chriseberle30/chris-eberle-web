@@ -1304,7 +1304,7 @@
   }
 
   function renderSales(){if(!$("#sales-list"))return;if(!known("sales")){$("#sales-list").innerHTML=emptyState("sales","");return;}const start=monthStart();const rows=data.sales.filter(x=>x.sucursal==="i30"&&new Date(x.creado)>=start);$("#sales-total").textContent=money(rows.reduce((a,x)=>a+Number(x.total),0));$("#sales-units").textContent=rows.reduce((a,x)=>a+(x.venta_items||[]).reduce((n,i)=>n+Number(i.cantidad),0),0);$("#sales-margin").textContent=money(rows.reduce((a,x)=>a+Number(x.total)-Number(x.costo_total),0));$("#sales-list").innerHTML=data.sales.filter(x=>x.sucursal==="i30").map(x=>"<article class=\"order-row sales-row\"><div class=\"row-main\"><b>Venta #"+x.id+" · "+esc(x.concepto||"Venta")+"</b><small>"+date(x.creado)+" · "+esc(x.cliente||"Consumidor final")+" · "+esc(x.medio)+"</small></div><b class=\"money\">"+orderMoney(x.total, x)+"</b><button class=\"button button-small\" type=\"button\" data-sale-ticket=\""+x.id+"\">Imprimir ticket</button></article>").join("")||emptyState("sales","Todavía no hay ventas.");}
-  function openCashForm(){const body="<div class=\"form-grid\">"+selectField("Tipo","tipo",["Egreso","Ingreso"],"Egreso")+selectField("Sucursal","sucursal",Rules.BRANCHES,"i30")+formField("Categoría","categoria","Gastos del local")+selectField("Medio","medio",Rules.PAYMENT_METHODS,"Efectivo")+selectField("Moneda","moneda",["ARS","USD"],"ARS")+formField("Importe *","importe","","number")+formField("Concepto *","concepto","","text","span-2")+"</div>";openModal("Registrar movimiento","CAJA",body,actionButtons("Cancelar","Guardar movimiento"));$("#modal-form").dataset.action="save-cash";}
+  function openCashForm(){const body="<div class=\"form-grid\">"+selectField("Tipo","tipo",["Egreso","Ingreso"],"Egreso")+selectField("Sucursal","sucursal",Rules.BRANCHES,"i30")+formField("Categoría","categoria","Gastos del local")+selectField("Medio","medio",Rules.PAYMENT_METHODS,"Efectivo")+selectField("Moneda","moneda",["ARS","USD"],"ARS")+formField("Importe *","importe","","number")+formField("Concepto *","concepto","","text","span-2")+"</div>";openModal("Registrar movimiento","CAJA",body,actionButtons("Cancelar","Guardar movimiento"));$("#modal-form").dataset.action="save-cash";if(fixedCosts().length){$("#f-concepto").setAttribute("list","fixed-names");$("#f-concepto").insertAdjacentHTML("afterend","<datalist id=\"fixed-names\">"+fixedCosts().map(x=>"<option value=\""+esc(x.nombre)+"\"></option>").join("")+"</datalist><p class=\"muted\">Si es un gasto fijo, usá el mismo nombre: así Reportes no lo resta dos veces.</p>");}}
   function openStockForm(item=null){const body="<div class=\"form-grid\">"+formField("Nombre *","nombre",item?.nombre||"")+formField("Categoría","categoria",item?.categoria||"")+formField("SKU / código de barras","sku",item?.sku||"")+(item?"":formField("Cantidad inicial","cantidad",0,"number"))+formField("Costo unitario","costo",item?.costo??0,"number")+formField("Precio de venta","precio",item?.precio??0,"number")+formField("Avisame cuando queden","minimo",item?.minimo??1,"number")+"</div>"+(item?"<p class=\"muted\">Hay "+Number(item.cantidad)+" en stock. Para cambiar la cantidad usá Movimiento, así queda registrado.</p>":"");openModal(item?"Editar artículo":"Nuevo artículo","INVENTARIO",body,actionButtons());$("#modal-form").dataset.action="save-stock";$("#modal-form").dataset.id=item?.id||"";$("#f-categoria").setAttribute("list","stock-categories");$("#f-categoria").insertAdjacentHTML("afterend",'<datalist id="stock-categories">'+["Baterías","Módulos","Flex y pines","Tapas","Cámaras","Cargadores","Cables","Auriculares","Fundas","Accesorios"].map(x=>'<option value="'+x+'"></option>').join("")+'</datalist>');const sku=$("#f-sku");const scan=document.createElement("button");scan.type="button";scan.className="button";scan.textContent="Escanear código de barras";scan.addEventListener("click",startStockBarcodeScanner);sku.parentElement.appendChild(scan);}
   async function startStockBarcodeScanner(){
     let scanner=null;let closed=false;
@@ -1328,86 +1328,159 @@
   function openSaleForm(){const active=data.stockItems.filter(x=>x.activo&&Number(x.cantidad)>0);if(!active.length)return notice("Primero cargá artículos con stock disponible.",true);const opts=active.map(x=>x.id+" · "+x.nombre+" · "+x.cantidad+" disponibles");const body="<div class=\"form-grid\">"+selectField("Artículo *","item_id",opts,opts[0],"span-2")+formField("Cantidad *","cantidad","1","number")+formField("Precio unitario","precio_unitario",active[0].precio,"number")+formField("Cliente (opcional)","cliente")+selectField("Sucursal","sucursal",Rules.BRANCHES,"i30")+selectField("Medio de pago","medio",Rules.PAYMENT_METHODS,"Efectivo")+"</div><p class=\"muted\">Al confirmar se descuenta el stock y se registra el ingreso en caja.</p>";openModal("Nueva venta","VENTAS",body,actionButtons("Cancelar","Registrar venta"));$("#modal-form").dataset.action="save-sale";$("#f-item_id").addEventListener("change",()=>{const id=$("#f-item_id").value.split(" · ")[0];const item=active.find(x=>String(x.id)===id);if(item)$("#f-precio_unitario").value=item.precio;});}
   function renderClaims(){if(!$("#claims-list"))return;$("#claims-list").innerHTML=data.claims.filter(x=>x.ordenes?.negocio==="i30").map(x=>"<article class=\"order-row\"><div class=\"row-main\"><b>Reclamo #"+x.id+" · Orden #"+x.orden_id+"</b><small>"+esc(x.ordenes?.modelo||"Equipo")+" · "+esc(x.ordenes?.cliente||x.ordenes?.gremio||"Cliente")+" · "+date(x.creado)+"</small></div><span class=\"state-pill pending\">"+esc(x.estado)+"</span><div class=\"price-actions\"><button class=\"button\" data-claim-edit=\""+x.id+"\">Abrir</button></div></article>").join("")||emptyState("claims","No hay reclamos cargados.");}
   // Reportes: todo se muestra en pesos; los dólares se pasan a la cotización vigente y se aclara al lado.
-  let reportOffset = 0;
+  const period = { mode: "mes", offset: 0, from: "", to: "" };
   const isMoney = (value) => Number.isFinite(value);
-  function reportMonth(offset) { const now = new Date(); return { start: new Date(now.getFullYear(), now.getMonth() + offset, 1), end: new Date(now.getFullYear(), now.getMonth() + offset + 1, 1) }; }
-  function inPesos(sums) { const rate = getBlueRate(); return sums.usd ? (rate ? sums.ars + sums.usd * rate : NaN) : sums.ars; }
-  function monthFigures(start, end) {
-    const within = (value) => { const d = new Date(value); return d >= start && d < end; };
-    const all = data.orders.filter((x) => x.negocio === "i30" && within(x.creada));
-    const orders = all.filter((x) => !["Cancelado", "No reparable"].includes(x.estado));
-    const sales = data.sales.filter((x) => x.sucursal === "i30" && within(x.creado));
-    // Los cobros son exclusivamente pagos registrados, asociados a la moneda de su orden.
-    const payments = data.orders.filter(order => order.negocio === "i30").flatMap((order) => (order.pagos || []).filter((p) => within(p.creado)).map((p) => ({ importe: p.importe, moneda: order.moneda || "ARS" })));
-    const costed = orders.filter((x) => x.costos_cargados);
-    const orderProfit = (rows) => currencySums(rows, (x) => Number(x.total || 0) - Number(x.costo || 0));
-    const salesProfit = sales.reduce((sum, x) => sum + Number(x.total || 0) - Number(x.costo_total || 0), 0);
-    const profit = orderProfit(costed); const collected = currencySums(payments, (x) => x.importe);
-    collected.ars += sales.reduce((sum, x) => sum + Number(x.total || 0), 0);
-    return { all, orders, sales, costed, orderProfit, salesProfit, profit, collected, balance: currencySums(orders, (x) => Rules.balance(x)), cost: currencySums(costed, (x) => x.costo),
-      earned: inPesos(profit) + salesProfit, uncosted: orders.filter((x) => x.estado === "Entregado" && !x.costos_cargados).length };
+  const pesos = (value) => isMoney(value) ? money(value) : "Falta el dólar";
+  const inPesos = (sums) => Rules.toPesos(sums, getBlueRate());
+  const shortDay = (value) => new Date(value).toLocaleDateString("es-AR", { day: "2-digit", month: "2-digit", year: "numeric" });
+  let drills = {}; // cada número de Reportes guarda acá las órdenes o movimientos que lo forman
+  const drillButton = (key, text, className = "") => `<button type="button" class="drill ${className}" data-drill="${esc(key)}">${text}</button>`;
+  const rowKind = (x) => "costo_total" in x ? "sale" : "negocio" in x ? "order" : "cash";
+  const profitOf = (x) => rowKind(x) === "sale" ? Number(x.total || 0) - Number(x.costo_total || 0) : Rules.orderProfit(x);
+  function reportFor(range) { return Rules.financeReport({ orders: data.orders, cash: data.cash, sales: data.sales, fixedCosts: fixedCosts(), start: range.start, end: range.end, rate: getBlueRate() }); }
+  function periodLabel({ start, end }) {
+    const last = new Date(end.getTime() - 1);
+    if (period.mode === "mes") { const label = start.toLocaleDateString("es-AR", { month: "long", year: "numeric" }); return label.charAt(0).toUpperCase() + label.slice(1); }
+    if (period.mode === "hoy") return period.offset === 0 ? "Hoy" : shortDay(start);
+    return `${shortDay(start)} al ${shortDay(last)}`;
+  }
+  const currentRange = () => Rules.periodRange(period.mode, period.offset, new Date(), period.from, period.to);
+  function renderPendingCosts() {
+    $("#pending-costs-list").innerHTML = data.orders.filter(x => x.negocio === "i30" && x.estado === "Entregado" && !x.costos_cargados).sort((a,b) => new Date(b.entregada || b.creada) - new Date(a.entregada || a.creada)).map(x => `<article class="order-row"><div class="row-main"><b>Orden #${x.id} · ${esc(x.modelo || "Equipo")}</b><small>${esc(x.cliente || x.gremio || "Cliente")} · ${orderMoney(x.total, x)} · Entregada ${date(x.entregada)}</small></div><span class="state-pill pending">Costos pendientes</span><div class="price-actions"><button class="button primary" type="button" data-add-part="${x.id}">＋ Repuesto</button><button class="button" data-costs="${x.id}">Sin repuesto / otros</button></div></article>`).join("") || emptyState("orders", "No hay costos pendientes de completar.");
   }
   function renderReports() {
-    if (!$("#report-hero")) return;
-    $("#pending-costs-list").innerHTML = data.orders.filter(x => x.negocio === "i30" && x.estado === "Entregado" && !x.costos_cargados).sort((a,b) => new Date(b.entregada || b.creada) - new Date(a.entregada || a.creada)).map(x => `<article class="order-row"><div class="row-main"><b>Orden #${x.id} · ${esc(x.modelo || "Equipo")}</b><small>${esc(x.cliente || x.gremio || "Cliente")} · ${orderMoney(x.total, x)} · Entregada ${date(x.entregada)}</small></div><span class="state-pill pending">Costos pendientes</span><div class="price-actions"><button class="button primary" type="button" data-add-part="${x.id}">＋ Repuesto</button><button class="button" data-costs="${x.id}">Sin repuesto / otros</button></div></article>`).join("") || emptyState("orders", "No hay costos pendientes de completar.");
-    const { start, end } = reportMonth(reportOffset); const now = new Date(); const current = reportOffset === 0;
-    const label = start.toLocaleDateString("es-AR", { month: "long", year: "numeric" });
-    $("#report-month").textContent = label.charAt(0).toUpperCase() + label.slice(1);
-    $("#report-next").disabled = current;
+    if (!$("#report-body")) return;
+    renderPendingCosts();
+    const range = currentRange();
+    $$("[data-period]").forEach((x) => { const on = x.dataset.period === period.mode; x.classList.toggle("active", on); x.setAttribute("aria-pressed", String(on)); });
+    $("#report-range").hidden = period.mode !== "rango"; $("#report-prev").hidden = $("#report-next").hidden = period.mode === "rango";
+    $("#report-month").textContent = periodLabel(range);
+    $("#report-next").disabled = range.current;
     const oldest = data.orders.reduce((min, x) => Math.min(min, new Date(x.creada).getTime()), Infinity);
-    $("#report-prev").disabled = !(oldest < start.getTime());
-    const blocks = ["#month-goal", "#report-tiles", "#report-weeks", "#report-types", "#origin-report"];
-    if (!known("orders", "sales")) { blocks.forEach((id) => { $(id).innerHTML = ""; }); $("#report-hero").innerHTML = emptyState(["orders", "sales"], ""); return; }
-    const f = monthFigures(start, end);
-    if (!isMoney(f.earned)) {
-      $("#report-hero").innerHTML = '<div class="empty-state">Hay trabajos en dólares y falta la cotización para calcular la ganancia en pesos. Revisá el dólar en Configuración.</div>';
-    } else {
-      const prev = reportMonth(reportOffset - 1);
-      const prevEnd = current ? new Date(Math.min(prev.end.getTime(), new Date(prev.start.getFullYear(), prev.start.getMonth(), now.getDate() + 1).getTime())) : prev.end;
-      const before = monthFigures(prev.start, prevEnd); const diff = f.earned - before.earned;
-      const prevName = prev.start.toLocaleDateString("es-AR", { month: "long" });
-      const fullMonth = oldest < prev.start.getTime() + 3 * 86400000; // sin comparar contra un mes que empezó a cargarse a mitad de camino
-      const compare = fullMonth && before.costed.length && isMoney(before.earned) ? `<p class="report-compare ${diff >= 0 ? "goal-ok" : "goal-missing"}">${diff >= 0 ? "▲" : "▼"} ${money(Math.abs(diff))} ${diff >= 0 ? "más" : "menos"} que ${current ? `en ${prevName} a esta altura` : `en ${prevName}`}</p>` : "";
-      $("#report-hero").innerHTML = `<p class="report-kicker">Ganancia${current ? " hasta hoy" : ""}, sin repuestos</p><strong class="report-figure">${money(f.earned)}</strong>${compare}${f.uncosted ? `<p class="report-warning">${f.uncosted === 1 ? "Falta 1 trabajo entregado" : `Faltan ${f.uncosted} trabajos entregados`} sin costos cargados. <button type="button" class="link-button" data-report-costs>Completar</button></p>` : ""}`;
-    }
-    renderMonthGoal(f, current);
-    const detail = (sums) => sums.usd ? `<small>${money(sums.ars)} + ${formatUSD(sums.usd)}</small>` : "";
-    const tile = (name, sums) => { const value = inPesos(sums); return `<article class="report-tile"><span>${name}</span><b>${isMoney(value) ? money(value) : formatCashSums(sums)}</b>${detail(sums)}</article>`; };
-    const discarded = f.all.length - f.orders.length;
-    $("#report-tiles").innerHTML = tile("Cobrado", f.collected) + tile("Falta cobrar", f.balance) + tile("Repuestos y costos", f.cost)
-      + `<article class="report-tile"><span>Trabajos</span><b>${f.orders.length}</b>${discarded ? `<small>+ ${discarded} sin reparar</small>` : ""}</article>`;
-    renderWeeks(f, start, end);
-    renderClientTypes(f);
-    renderOrigins(f.orders);
+    $("#report-prev").disabled = !(oldest < range.start.getTime());
+    const ready = known("orders", "sales", "cash");
+    $("#report-body").hidden = !ready; $("#report-state").innerHTML = ready ? "" : `<div class="panel">${emptyState(["orders", "sales", "cash"], "")}</div>`;
+    if (!ready) return;
+    drills = {};
+    const f = reportFor(range);
+    renderAccounts(f, range, oldest); renderMonthGoal(f, range.current); renderUncosted(f); renderDebts(); renderBuckets(f, range); renderGroups(f);
+    const arrived = data.orders.filter((x) => x.negocio === "i30" && new Date(x.creada) >= range.start && new Date(x.creada) < range.end);
+    renderOrigins(arrived.filter((x) => !Rules.isVoid(x)));
+    const rate = getBlueRate(); $("#report-note").textContent = `Los trabajos se cuentan por fecha de entrega. ${rate ? `Los dólares se pasan a pesos a ${money(rate)}, la cotización actual.` : "Falta la cotización del dólar: lo que esté en dólares no se puede pasar a pesos."}`;
   }
-  function renderWeeks(f, start, end) {
-    const box = $("#report-weeks"); const days = Math.round((end - start) / 86400000); const now = new Date();
-    const weeks = [[1, 7], [8, 14], [15, 21], [22, 28], [29, days]].filter(([from]) => from <= days).map(([from, to]) => {
-      const inside = (value) => { const d = new Date(value).getDate(); return d >= from && d <= to; };
-      const jobs = f.costed.filter((x) => inside(x.creada)); const sales = f.sales.filter((x) => inside(x.creado));
-      return { from, to, jobs: jobs.length, future: new Date(start.getFullYear(), start.getMonth(), from) > now,
-        value: inPesos(f.orderProfit(jobs)) + sales.reduce((sum, x) => sum + Number(x.total || 0) - Number(x.costo_total || 0), 0) };
+  function renderAccounts(f, range, oldest) {
+    const before = reportFor(range.before), comparable = oldest < range.before.start.getTime() + 3 * 86400000;
+    const against = { hoy: "el día anterior", semana: "la semana anterior", mes: range.before.start.toLocaleDateString("es-AR", { month: "long" }), rango: "el período anterior" }[period.mode] + (range.current && ["semana", "mes"].includes(period.mode) ? " a esta altura" : "");
+    const compare = (now, old, had) => { const diff = now - old; return comparable && had && isMoney(diff) ? `<p class="report-compare ${diff >= 0 ? "goal-ok" : "goal-missing"}">${diff >= 0 ? "▲" : "▼"} ${money(Math.abs(diff))} ${diff >= 0 ? "más" : "menos"} que ${against}</p>` : ""; };
+    const line = (label, value, key, sign = "") => `<div class="account-line"><span>${label}</span>${drillButton(key, `${value ? sign : ""}${pesos(value)}`)}</div>`;
+    const cashMoney = (x) => x.importe;
+    drills.collected = { title: "Cobrado", rows: f.income, amount: cashMoney };
+    drills.parts = { title: "Repuestos comprados", note: "Salidas de Caja por repuestos o stock. En la ganancia no se restan otra vez: ya están en el costo de cada orden.", rows: f.parts, amount: cashMoney };
+    drills.expenses = { title: "Gastos del negocio pagados", rows: f.expenses, amount: cashMoney };
+    drills.jobs = { title: "Trabajos entregados con costo", rows: f.costed, amount: (x) => x.total };
+    drills.costs = { title: "Repuestos y costos de esos trabajos", rows: f.costed.filter((x) => Number(x.costo)), amount: (x) => x.costo };
+    drills.gross = { title: "Ganancia por trabajo", note: "Precio menos costos de cada trabajo y de cada accesorio vendido.", rows: [...f.costed, ...f.sales], amount: profitOf };
+    drills.sales = { title: "Accesorios vendidos", note: "Precio de venta menos costo.", rows: f.sales, amount: profitOf };
+    drills.fixed = { title: "Gastos fijos", note: `Se cuentan ${money(f.profit.fixed)} según lo cargado en Gastos fijos y los días del período. Estos pagos de Caja no se restan otra vez:`, rows: f.fixedPaid, amount: cashMoney, empty: "Todavía no hay pagos de gastos fijos en Caja en este período." };
+    drills.others = { title: "Otros gastos", note: "Salidas de Caja que no son repuestos ni gastos fijos. Si alguna es un gasto fijo, registrala con el mismo nombre para no restarla dos veces.", rows: f.otherCosts, amount: cashMoney };
+    const p = f.profit, c = f.cash;
+    $("#report-cash").innerHTML = `<h2>Plata en caja</h2><p class="muted">Lo que entró y salió de verdad.</p>${line("Cobrado", c.collected, "collected")}${line("Repuestos comprados", c.parts, "parts", "− ")}${line("Gastos del negocio", c.expenses, "expenses", "− ")}<div class="account-total"><span>Queda en caja</span><strong class="${c.left < 0 ? "goal-missing" : ""}">${pesos(c.left)}</strong></div>${compare(c.collected, before.cash.collected, before.income.length).replace("más que", "más cobrados que").replace("menos que", "menos cobrados que")}`;
+    $("#report-profit").innerHTML = `<h2>Ganancia${f.uncosted.length ? " parcial" : ""}</h2><p class="muted">Lo que dejaron los trabajos entregados.</p>${line(`${f.costed.length === 1 ? "1 trabajo entregado" : `${f.costed.length} trabajos entregados`}`, p.jobsTotal, "jobs")}${line("Repuestos y costos", p.jobsCost, "costs", "− ")}${f.sales.length ? line("Accesorios", p.salesTotal - p.salesCost, "sales", "+ ") : ""}<div class="account-line account-subtotal"><span>Ganancia por trabajo</span>${drillButton("gross", pesos(p.gross))}</div>${line("Gastos fijos", p.fixed, "fixed", "− ")}${line("Otros gastos", p.others, "others", "− ")}<div class="account-total"><span>Queda de ganancia</span><strong class="${p.net < 0 ? "goal-missing" : ""}">${pesos(p.net)}</strong></div>${compare(p.gross, before.profit.gross, before.costed.length).replace("más que", "más por trabajo que").replace("menos que", "menos por trabajo que")}`;
+  }
+  function renderUncosted(f) {
+    const all = data.orders.filter((x) => x.negocio === "i30" && x.estado === "Entregado" && !x.costos_cargados), box = $("#report-uncosted"); box.hidden = !all.length; if (!all.length) return;
+    drills.uncosted = { title: "Trabajos sin costo cargado", rows: f.uncosted, amount: (x) => x.total };
+    const now = f.uncosted.length, rest = all.length - now;
+    box.innerHTML = `<div>${now ? `<b>${now === 1 ? "1 trabajo entregado" : `${now} trabajos entregados`} sin costo cargado en este período.</b> ${drillButton("uncosted", formatCashSums(currencySums(f.uncosted, (x) => x.total)))} no están en la ganancia.` : "<b>Este período tiene todos los costos cargados.</b>"}${rest ? ` ${now ? "Hay" : "Quedan"} ${rest} más de otras fechas.` : ""}</div><button type="button" class="button" data-report-costs>Completar costos</button>`;
+  }
+  function renderDebts() {
+    const { people, inShop } = Rules.debtors(data.orders), total = people.reduce((sum, x) => ({ ars: sum.ars + x.owed.ars, usd: sum.usd + x.owed.usd }), { ars: 0, usd: 0 });
+    people.forEach((x) => { drills[`debt-${x.key}`] = { title: `Debe ${x.name}`, rows: x.rows, amount: Rules.balance }; });
+    drills.shop = { title: "Saldos de equipos en el taller", note: "Se cobran cuando el cliente retira.", rows: inShop, amount: Rules.balance };
+    $("#report-debts").innerHTML = (people.length ? `<p><b class="debt-total">${formatCashSums(total)}</b> <span class="muted">de ${people.length === 1 ? "1 cliente" : `${people.length} clientes`}</span></p>${people.map((x) => { const days = daysSince(x.since); return `<div class="account-line"><span><b>${esc(x.name)}</b><small>${x.guild ? "Gremio · " : ""}${x.rows.length === 1 ? "1 equipo" : `${x.rows.length} equipos`} · desde el ${shortDay(x.since)} (${days === 0 ? "hoy" : days === 1 ? "1 día" : `${days} días`})</small></span>${drillButton(`debt-${x.key}`, formatCashSums(x.owed))}</div>`; }).join("")}` : '<p class="muted">Nadie te debe equipos ya entregados.</p>')
+      + (inShop.length ? `<div class="account-line account-subtotal"><span>Por cobrar al retirar<small>${inShop.length === 1 ? "1 equipo" : `${inShop.length} equipos`} en el taller</small></span>${drillButton("shop", formatCashSums(currencySums(inShop, Rules.balance)))}</div>` : "");
+  }
+  function renderBuckets(f, range) {
+    const days = Math.round((range.end - range.start) / 86400000), box = $("#report-weeks").closest(".report-block"); box.hidden = days < 2; if (days < 2) return;
+    const step = days <= 7 ? 1 : days <= 92 ? 7 : 31; $("#report-weeks-title").textContent = step === 1 ? "Ganancia por día" : step === 7 ? "Ganancia por semana" : "Ganancia por mes";
+    const buckets = [], at = (n) => new Date(range.start.getFullYear(), range.start.getMonth(), range.start.getDate() + n);
+    if (step === 31) for (let from = range.start; from < range.end;) { const to = new Date(Math.min(range.end, new Date(from.getFullYear(), from.getMonth() + 1, 1))); buckets.push({ from, to }); from = to; }
+    else for (let n = 0; n < days; n += step) buckets.push({ from: at(n), to: at(Math.min(days, n + step)) });
+    buckets.forEach((x, i) => {
+      const inside = (value) => { const d = new Date(value); return d >= x.from && d < x.to; };
+      x.rows = f.costed.filter((o) => inside(Rules.deliveredAt(o))); const sales = f.sales.filter((o) => inside(o.creado));
+      x.value = inPesos(currencySums(x.rows, Rules.orderProfit)) + inPesos(currencySums(sales, (o) => Number(o.total || 0) - Number(o.costo_total || 0)));
+      const day = (v) => v.toLocaleDateString("es-AR", { day: "numeric", month: "numeric" }); x.label = step === 1 ? x.from.toLocaleDateString("es-AR", { weekday: "short", day: "numeric" }) : step === 31 ? x.from.toLocaleDateString("es-AR", { month: "short", year: "2-digit" }) : `${day(x.from)} al ${day(new Date(x.to - 1))}`;
+      x.key = `bucket-${i}`; drills[x.key] = { title: `Ganancia · ${x.label}`, rows: [...x.rows, ...sales], amount: profitOf };
     });
-    if (weeks.some((w) => !isMoney(w.value))) { box.innerHTML = '<div class="empty-state">Falta la cotización del dólar.</div>'; return; }
-    if (!weeks.some((w) => w.value)) { box.innerHTML = '<div class="empty-state">Todavía no hay trabajos con costos cargados en este mes.</div>'; return; }
-    const top = Math.max(...weeks.map((w) => w.value), 1);
-    box.innerHTML = weeks.map((w) => { const range = w.from === w.to ? `${w.from}` : `${w.from} al ${w.to}`; return `<div class="week-row" title="${range}: ${money(w.value)} en ${w.jobs} trabajos"><span>${range}</span><div class="week-track"><i style="width:${Math.max(0, w.value / top * 100)}%"></i></div><b>${w.future ? "—" : money(w.value)}</b><small>${w.future ? "" : `${w.jobs} ${w.jobs === 1 ? "trabajo" : "trabajos"}`}</small></div>`; }).join("");
+    if (buckets.some((x) => !isMoney(x.value))) { $("#report-weeks").innerHTML = '<p class="muted">Falta la cotización del dólar.</p>'; return; }
+    if (!buckets.some((x) => x.value)) { $("#report-weeks").innerHTML = '<p class="muted">Todavía no hay trabajos entregados con costos cargados.</p>'; return; }
+    const top = Math.max(...buckets.map((x) => x.value), 1), now = new Date();
+    $("#report-weeks").innerHTML = buckets.map((x) => `<div class="week-row"><span>${x.label}</span><div class="week-track"><i style="width:${Math.max(0, x.value / top * 100)}%"></i></div>${x.from > now ? "<b>—</b>" : drillButton(x.key, money(x.value))}</div>`).join("");
   }
-  function renderClientTypes(f) {
-    const rows = [["Particulares", (x) => x.tipo !== "Gremio"], ["Gremio", (x) => x.tipo === "Gremio"]].map(([name, test]) => { const jobs = f.costed.filter(test); const value = inPesos(f.orderProfit(jobs)); return { name, jobs: jobs.length, value }; });
-    const cell = (value) => isMoney(value) ? money(value) : "—";
-    $("#report-types").innerHTML = `<table class="report-table"><thead><tr><th scope="col">Cliente</th><th scope="col">Trabajos</th><th scope="col">Ganancia</th><th scope="col">Por trabajo</th></tr></thead><tbody>${rows.map((x) => `<tr><th scope="row">${x.name}</th><td>${x.jobs}</td><td>${cell(x.value)}</td><td>${x.jobs ? cell(x.value / x.jobs) : "—"}</td></tr>`).join("")}${f.sales.length ? `<tr><th scope="row">Accesorios</th><td>${f.sales.length}</td><td>${money(f.salesProfit)}</td><td>${money(f.salesProfit / f.sales.length)}</td></tr>` : ""}</tbody></table>`;
+  function renderGroups(f) {
+    const by = $("#report-group").value, groups = Rules.groupProfit(f.costed, by, getBlueRate()), box = $("#report-types");
+    groups.forEach((g, i) => { drills[`group-${i}`] = { title: g.name, rows: g.rows, amount: Rules.orderProfit }; });
+    box.innerHTML = groups.length ? `<table class="report-table"><thead><tr><th scope="col">${esc($("#report-group").selectedOptions[0].textContent)}</th><th scope="col">Cant.</th><th scope="col">Promedio</th><th scope="col">Ganancia</th></tr></thead><tbody>${groups.map((g, i) => `<tr><th scope="row">${esc(g.name)}</th><td>${g.count}</td><td>${pesos(g.average)}</td><td>${drillButton(`group-${i}`, pesos(g.profit))}</td></tr>`).join("")}</tbody></table>` : '<p class="muted">No hay trabajos entregados con costos cargados en este período.</p>';
+  }
+  function openDrill(key) {
+    const drill = drills[key]; if (!drill) return;
+    const rows = [...drill.rows].sort((a, b) => new Date(b.creado || Rules.deliveredAt(b)) - new Date(a.creado || Rules.deliveredAt(a)));
+    const row = (x) => {
+      const kind = rowKind(x), amount = orderMoney(drill.amount(x), x), id = kind === "order" ? x.id : x.orden_id;
+      const title = kind === "order" ? `#${x.id} · ${esc(x.modelo || "Equipo")}` : kind === "sale" ? `Venta #${x.id} · ${esc(x.concepto || "Venta")}` : esc(x.concepto || x.categoria || "Movimiento");
+      const detail = kind === "order" ? `${esc(orderPerson(x))} · ${x.entregada ? `entregada ${shortDay(x.entregada)}` : `ingresó ${shortDay(x.creada)}`}` : `${shortDay(x.creado)} · ${esc(x.categoria || x.medio || "")}`;
+      const inner = `<span><b>${title}</b><small>${detail}</small></span><b class="money">${amount}</b>`;
+      return id ? `<button type="button" class="drill-row" data-open-order="${id}">${inner}</button>` : `<div class="drill-row">${inner}</div>`;
+    };
+    openModal(drill.title, periodLabel(currentRange()).toUpperCase(), `${drill.note ? `<p class="muted">${esc(drill.note)}</p>` : ""}<div class="drill-list">${rows.map(row).join("") || `<p class="muted">${esc(drill.empty || "No hay nada en este período.")}</p>`}</div>${rows.length ? `<div class="account-total"><span>Total</span><strong>${formatCashSums(currencySums(rows, drill.amount))}</strong></div>${currencySums(rows, drill.amount).usd ? `<p class="muted">Todo en pesos: ${pesos(inPesos(currencySums(rows, drill.amount)))}</p>` : ""}` : ""}`, '<button class="button" type="button" data-close>Cerrar</button>');
+    delete $("#modal-form").dataset.action;
+  }
+  // Cierre: los mismos números de la pantalla, en PDF o Excel.
+  function closingData() {
+    const range = currentRange(), f = reportFor(range), rate = getBlueRate(), debts = Rules.debtors(data.orders), p = f.profit, c = f.cash;
+    return { range, f, rate, debts, title: periodLabel(range), accounts: [
+      ["Plata en caja", [["Cobrado", c.collected], ["Repuestos comprados", -c.parts], ["Gastos del negocio", -c.expenses], ["Queda en caja", c.left]]],
+      [`Ganancia${f.uncosted.length ? " parcial" : ""}`, [["Trabajos entregados", p.jobsTotal], ["Repuestos y costos", -p.jobsCost], ["Accesorios, precio menos costo", p.salesTotal - p.salesCost], ["Gastos fijos", -p.fixed], ["Otros gastos", -p.others], ["Queda de ganancia", p.net]]],
+    ] };
+  }
+  const closingNotes = ({ f, rate, range }) => [`Emitido el ${shortDay(new Date())}.${range.current ? " El período todavía no terminó." : ""}`, rate ? `Dólares convertidos a ${money(rate)}.` : "Falta la cotización del dólar.", f.uncosted.length ? `${f.uncosted.length} trabajos entregados sin costo cargado no están en la ganancia.` : ""].filter(Boolean);
+  function exportClosingPdf() {
+    if (!known("orders", "sales", "cash")) return notice("Esperá a que terminen de cargar los datos.", true);
+    const closing = closingData(), { f, debts } = closing, table = (head, rows) => rows.length ? `<table><thead><tr>${head.map((x) => `<th>${x}</th>`).join("")}</tr></thead><tbody>${rows.map((row) => `<tr>${row.map((x) => `<td>${esc(x)}</td>`).join("")}</tr>`).join("")}</tbody></table>` : "<p>Sin datos.</p>";
+    const area = $("#print-area"), pageTitle = document.title;
+    area.innerHTML = `<div class="report-print"><h1>${esc(data.settings.i30Name || "i30")}</h1><p class="report-print-title">Cierre · ${esc(closing.title)}</p><div class="report-print-accounts">${closing.accounts.map(([name, lines]) => `<section><h2>${name}</h2>${lines.map(([label, value], i) => `<p class="${i === lines.length - 1 ? "total" : ""}"><span>${label}</span><b>${pesos(value)}</b></p>`).join("")}</section>`).join("")}</div>
+      <h2>Ganancia por tipo de trabajo</h2>${table(["Trabajo", "Cantidad", "Promedio", "Ganancia"], Rules.groupProfit(f.costed, "trabajo", closing.rate).map((g) => [g.name, g.count, pesos(g.average), pesos(g.profit)]))}
+      <h2>Quién debe</h2>${table(["Cliente", "Equipos", "Desde", "Debe"], debts.people.map((x) => [x.name, x.rows.length, shortDay(x.since), formatCashSums(x.owed)]))}
+      <h2>Trabajos entregados</h2>${table(["Orden", "Entrega", "Equipo", "Cliente", "Total", "Costo", "Ganancia"], f.delivered.map((x) => [`#${x.id}`, shortDay(Rules.deliveredAt(x)), x.modelo || "", orderPerson(x), orderMoney(x.total, x), x.costos_cargados ? orderMoney(x.costo, x) : "Sin cargar", x.costos_cargados ? orderMoney(Rules.orderProfit(x), x) : "—"]))}
+      <p class="report-print-note">${esc(closingNotes(closing).join(" "))}</p></div>`;
+    area.classList.add("pdf-mode"); document.body.classList.add("pdf-ticket-mode"); document.title = `Cierre ${closing.title} - i30`.replace(/\//g, "-");
+    window.addEventListener("afterprint", () => { document.title = pageTitle; area.classList.remove("pdf-mode"); document.body.classList.remove("pdf-ticket-mode"); }, { once: true });
+    window.setTimeout(() => window.print(), 300);
+  }
+  function exportClosingExcel() {
+    if (!known("orders", "sales", "cash")) return notice("Esperá a que terminen de cargar los datos.", true);
+    const closing = closingData(), { f, debts } = closing, bold = (row) => row.map((v) => ({ v, bold: true })), number = (v) => Number(v) || 0;
+    const sheets = [
+      { name: "Resumen", widths: [38, 18], rows: [bold([`Cierre · ${closing.title}`]), [], ...closing.accounts.flatMap(([name, lines]) => [bold([name, "Pesos"]), ...lines.map(([label, value], i) => i === lines.length - 1 ? bold([label, value]) : [label, value]), []]), ...closingNotes(closing).map((x) => [x])] },
+      { name: "Trabajos", widths: [9, 12, 22, 26, 13, 26, 9, 14, 14, 14, 14], rows: [bold(["Orden", "Entrega", "Equipo", "Cliente", "Tipo", "Trabajo", "Moneda", "Total", "Costo", "Ganancia", "Saldo"]), ...f.delivered.map((x) => [`#${x.id}`, new Date(Rules.deliveredAt(x)), x.modelo || "", orderPerson(x), x.tipo || "Particular", x.falla || "", x.moneda || "ARS", number(x.total), x.costos_cargados ? number(x.costo) : "Sin cargar", x.costos_cargados ? Rules.orderProfit(x) : "", Rules.balance(x)])] },
+      { name: "Caja", widths: [12, 10, 34, 20, 15, 9, 14, 22], rows: [bold(["Fecha", "Tipo", "Concepto", "Categoría", "Medio", "Moneda", "Importe", "En el cierre"]), ...[[f.income, "Cobrado"], [f.parts, "Repuestos comprados"], [f.fixedPaid, "Gasto fijo"], [f.otherCosts, "Otro gasto"]].flatMap(([rows, label]) => rows.map((x) => [x, label])).sort((a, b) => new Date(a[0].creado) - new Date(b[0].creado)).map(([x, label]) => [new Date(x.creado), x.tipo, x.concepto || "", x.categoria || "", x.medio || "", x.moneda || "ARS", x.tipo === "Egreso" ? -number(x.importe) : number(x.importe), label])] },
+      { name: "Quién debe", widths: [28, 10, 12, 16, 16], rows: [bold(["Cliente", "Equipos", "Desde", "Debe en pesos", "Debe en dólares"]), ...debts.people.map((x) => [x.name, x.rows.length, new Date(x.since), x.owed.ars, x.owed.usd])] },
+    ];
+    const url = URL.createObjectURL(new Blob([G30Xlsx.build(sheets)], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
+    const link = document.createElement("a"); link.href = url; link.download = `Cierre ${closing.title} - i30.xlsx`.replace(/\//g, "-"); document.body.append(link); link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(url), 5000);
+    notice("Cierre descargado en Excel.");
   }
   function fixedCosts() { return Array.isArray(data.settings.fixedCosts) ? data.settings.fixedCosts : []; }
   function renderMonthGoal(f, current) {
     const box = $("#month-goal"); if (!box) return;
-    const total = fixedCosts().reduce((sum, x) => sum + (Number(x.importe) || 0), 0);
-    if (!total) { box.innerHTML = '<p class="muted">Cargá tus gastos fijos para ver cuánto te queda de verdad.</p>'; return; }
-    if (!isMoney(f.earned)) { box.innerHTML = ""; return; }
-    const missing = total - f.earned; const percent = Math.max(0, Math.min(100, Math.round(f.earned / total * 100)));
-    const jobsProfit = inPesos(f.profit); const average = f.costed.length ? jobsProfit / f.costed.length : 0;
+    if (!fixedCosts().length) { box.innerHTML = '<p class="muted">Cargá tus gastos fijos para ver cuánto te queda de verdad.</p>'; return; }
+    const total = f.profit.fixed + f.profit.others, earned = f.profit.gross;
+    if (!isMoney(earned) || !isMoney(total)) { box.innerHTML = ""; return; }
+    const missing = total - earned, percent = total > 0 ? Math.max(0, Math.min(100, Math.round(earned / total * 100))) : 100;
+    const average = f.costed.length ? (f.profit.jobsTotal - f.profit.jobsCost) / f.costed.length : 0;
     const jobsLeft = current && missing > 0 && average > 0 ? Math.ceil(missing / average) : 0;
-    box.innerHTML = `<div class="goal-bar" role="img" aria-label="${percent}% de los gastos fijos cubierto"><i style="width:${percent}%"></i></div><div class="goal-line"><span>Gastos fijos ${money(total)}</span><b class="${missing > 0 ? "goal-missing" : "goal-ok"}">${missing > 0 ? "Falta" : "Te queda"} ${money(Math.abs(missing))}</b></div>${jobsLeft ? `<p class="muted">Son unos ${jobsLeft} trabajos más, al promedio de ${money(average)} por trabajo.</p>` : ""}`;
+    box.innerHTML = `<div class="goal-bar" role="img" aria-label="${percent}% de los gastos cubierto"><i style="width:${percent}%"></i></div><div class="goal-line"><span>${percent}% de los gastos cubierto</span><b class="${missing > 0 ? "goal-missing" : "goal-ok"}">${missing > 0 ? "Falta" : "Te queda"} ${money(Math.abs(missing))}</b></div>${jobsLeft ? `<p class="muted">Son unos ${jobsLeft} trabajos más, al promedio de ${money(average)} por trabajo.</p>` : ""}`;
   }
   function renderOrigins(orders) {
     const box = $("#origin-report"); if (!box) return;
@@ -1449,7 +1522,15 @@
     $("#budget-add").addEventListener("click", () => notice("El formulario de presupuestos se incorpora en la siguiente etapa."));
     $("#new-client").addEventListener("click", () => openClientForm());
     $("#new-price").addEventListener("click", () => openPriceForm());
-    $("#report-prev").addEventListener("click",()=>{reportOffset--;renderReports();});$("#report-next").addEventListener("click",()=>{if(reportOffset<0)reportOffset++;renderReports();});$("#report-hero").addEventListener("click",(event)=>{if(event.target.closest("[data-report-costs]"))setView("costos");});$("#cash-add").addEventListener("click",openCashForm);$("#fixed-costs-edit").addEventListener("click",openFixedCostsForm);$("#cash-branch").addEventListener("change",renderCash);
+    $("#report-prev").addEventListener("click", () => { period.offset--; renderReports(); }); $("#report-next").addEventListener("click", () => { if (period.offset < 0) period.offset++; renderReports(); });
+    $$("[data-period]").forEach((x) => x.addEventListener("click", () => {
+      if (x.dataset.period === "rango" && period.mode !== "rango") { const range = currentRange(), day = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; period.from = day(range.start); period.to = day(new Date(range.end - 1)); $("#report-from").value = period.from; $("#report-to").value = period.to; }
+      period.mode = x.dataset.period; period.offset = 0; renderReports();
+    }));
+    ["#report-from", "#report-to"].forEach((id) => $(id).addEventListener("change", () => { const from = $("#report-from").value, to = $("#report-to").value; if (!from || !to) return; if (from > to) return notice("La fecha «desde» tiene que ser anterior a «hasta».", true); period.from = from; period.to = to; renderReports(); }));
+    $("#report-group").addEventListener("change", renderReports); $("#report-pdf").addEventListener("click", exportClosingPdf); $("#report-excel").addEventListener("click", exportClosingExcel);
+    $("#view-reportes").addEventListener("click", (event) => { const drill = event.target.closest("[data-drill]"); if (drill) openDrill(drill.dataset.drill); else if (event.target.closest("[data-report-costs]")) setView("costos"); });
+    $("#fixed-costs-edit").addEventListener("click", openFixedCostsForm); $("#cash-add").addEventListener("click", openCashForm); $("#cash-branch").addEventListener("change", renderCash);
     $("#stock-add").addEventListener("click",()=>openStockForm());$("#stock-search").addEventListener("input",e=>renderStock(e.target.value));
     $("#sale-add").addEventListener("click",openSaleForm);$("#claim-add").addEventListener("click",()=>openClaimForm());
     const sidebar = $(".sidebar");

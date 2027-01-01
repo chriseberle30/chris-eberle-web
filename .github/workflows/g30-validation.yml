@@ -20,5 +20,6 @@ jobs:
         run: |
           node --check preview/assets/e30-gestion-domain.js
           node --check preview/assets/gestion-v2-dollar-prices.js
+          node --check preview/assets/gestion-v2-xlsx.js
       - name: Run i30 scope and domain tests
         run: node --test tests/g30-i30.test.cjs

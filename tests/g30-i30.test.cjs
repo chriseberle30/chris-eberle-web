@@ -315,3 +315,26 @@ test("iPhone: capacidades de fábrica según el modelo", () => {
   ["11", "11 Pro", "11 Pro Max", "SE 2020", "SE 2022", "12", "12 mini", "12 Pro", "12 Pro Max", "13", "13 mini", "13 Pro", "13 Pro Max", "14", "14 Plus", "14 Pro", "14 Pro Max", "15", "15 Plus", "15 Pro", "15 Pro Max", "16", "16 Plus", "16 Pro", "16 Pro Max", "16e", "17", "17 Pro", "17 Pro Max", "17e", "Air", "18 Pro", "18 Pro Max"]
     .forEach((x) => assert.ok(Rules.phoneStorage(x).length && Rules.phoneColors(x).length, x));
 });
+test("Restaurar: reconoce un respaldo y ofrece solo lo que falta", () => {
+  const made = "2026-12-01T10:00:00.123456+00:00";
+  const full = () => ({
+    clients: [{ id: "c1", nombre: "Ana", creada: made }], prices: [], claims: [], stockItems: [], phones: [], phonePayments: [], stockMoves: [], settings: { i30Name: "i30" },
+    orders: [{ id: 1, negocio: "i30", modelo: "13", total: 100, creada: made, cliente_id: "c1", pagos: [{ id: 7, orden_id: 1, importe: 40, creado: made }] }], trash: [], sales: [],
+    cash: [{ id: 9, orden_id: 1, pago_id: 7, importe: 40, creado: made }, { id: 10, tipo: "Egreso", importe: 5, creado: made }, { id: 11, tipo: "Egreso", importe: 6, creado: made }, { id: 12, sucursal: "E30", importe: 7, creado: made }],
+    orderParts: [{ id: 3, orden_id: 1, caja_id: 10, creado: made }], orderHistory: [{ id: 4, orden_id: 1, creado: made }],
+  });
+  const empty = () => Object.fromEntries(Object.keys(full()).map((key) => [key, key === "settings" ? null : []]));
+  assert.throws(() => Rules.readBackup("hola"), /no es un respaldo/); assert.throws(() => Rules.readBackup('{"app":"Gestion30","data":{}}'), /completo/);
+  assert.equal(Rules.readBackup(JSON.stringify({ app: "Gestion30", data: full() })).data.orders.length, 1);
+  assert.deepEqual(Rules.restorePlan(full(), full()).groups, []); assert.equal(Rules.restorePlan(full(), full()).settings, null);
+  const all = Rules.restorePlan(full(), empty()), { rows } = Rules.restorePayload(all, all.groups.flatMap((x) => x.units));
+  assert.deepEqual(all.groups.map((x) => x.key), ["clientes", "ordenes", "caja_movimientos", "historial"]); assert.ok(all.settings);
+  assert.deepEqual(Object.fromEntries(Object.entries(rows).map(([key, list]) => [key, list.length])), { clientes: 1, ordenes: 1, pagos: 1, caja_movimientos: 4, orden_repuestos: 1, orden_historial: 1 });
+  // Sin tildar el cliente, la orden igual lo trae: no puede quedar suelta.
+  assert.equal(Rules.restorePayload(all, all.groups.find((x) => x.key === "ordenes").units).rows.clientes.length, 1);
+  const other = full(); other.orders[0].creada = "2025-01-01T00:00:00Z"; assert.ok(Rules.restorePlan(full(), other).clash);
+  const unpaid = full(); unpaid.orders[0].pagos = []; unpaid.cash = unpaid.cash.filter((x) => x.id !== 9);
+  const payment = Rules.restorePlan(full(), unpaid).groups; assert.equal(payment.length, 1); assert.equal(payment[0].key, "pagos"); assert.equal(payment[0].checked, false);
+  unpaid.orders[0].pagos = [{ id: 8, orden_id: 1, importe: 90, creado: made }]; assert.equal(Rules.restorePlan(full(), unpaid).groups.length, 0); assert.ok(Rules.restorePlan(full(), unpaid).skipped > 0);
+  const noPart = full(); noPart.orderParts = []; noPart.cash = noPart.cash.filter((x) => x.id !== 10); assert.equal(Rules.restorePlan(full(), noPart).groups.length, 0);
+});

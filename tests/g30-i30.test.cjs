@@ -271,3 +271,36 @@ test("la garantía predeterminada depende del tipo de trabajo", () => {
   assert.equal(Rules.warrantyFor({}, ""), 30);
   assert.equal(Rules.warrantyFor({ warrantyDays: 0 }, ""), 0);
 });
+
+// ---- iPhones para vender (datos inventados) ----
+const phone = (extra) => ({ id: 1, modelo: "iPhone 13", capacidad: "128 GB", color: "Azul", condicion: "Usado", bateria: 87, imei: "350000000000011", detalles: "Marca leve", notas: "INTERNO", costo: 300, costo_moneda: "USD", precio: 450, precio_moneda: "USD", ...extra });
+const soldPhone = (extra) => phone({ vendido: on(10), cliente: "Ana", cliente_id: "c1", venta_precio: 450, venta_moneda: "USD", venta_cotizacion: 1000, tomado_valor: 150, garantia_dias: 30, equipo_pagos: [{ importe: 200 }], ...extra });
+
+test("iPhone vendido: el equipo tomado cuenta como pago y el resto es deuda", () => {
+  const sale = Rules.phoneSale(soldPhone());
+  assert.equal(Rules.balance(sale), 100); assert.equal(sale.total - sale.costo_total, 150);
+  const { people } = Rules.debtors([...base.orders, sale]), ana = people.find((x) => x.key === "cc1");
+  assert.deepEqual(ana.owed, { ars: 0, usd: 100 });
+  assert.equal(Rules.warrantyEnd(sale).toDateString(), new Date(2027, 0, 9).toDateString());
+});
+test("iPhone: el costo en otra moneda se convierte con la cotización de la venta", () => {
+  assert.equal(Rules.phoneSale(soldPhone({ venta_moneda: "ARS", venta_precio: 450000 })).costo_total, 300000);
+  assert.equal(Rules.phoneSale(soldPhone({ costo: 300000, costo_moneda: "ARS" })).costo_total, 300);
+});
+test("Reportes: la venta de iPhones suma aparte y la compra no se resta dos veces", () => {
+  const buy = move("Egreso", 300, "Compra iPhone 13", "Compra de equipos", { moneda: "USD", equipo_id: 1 });
+  const before = report(), after = report({ phones: [Rules.phoneSale(soldPhone())], cash: [...base.cash, buy] });
+  assert.equal(after.profit.gross - before.profit.gross, 150000); assert.equal(after.profit.others, before.profit.others);
+  assert.equal(after.cash.parts - before.cash.parts, 300000); assert.equal(after.profit.jobsTotal, before.profit.jobsTotal);
+});
+test("iPhone: cobro en otra moneda, redondeo y tope", () => {
+  const pay = (cobrado, moneda, sale, due) => Rules.phonePayment({ cobrado, moneda, cotizacion: 1500, medio: "Efectivo" }, sale, due);
+  assert.equal(pay(300000, "ARS", "USD", 300).importe, 200); assert.equal(pay(153.33, "USD", "ARS", 230000).importe, 230000); assert.equal(pay(100, "USD", "USD", 300).cotizacion, null);
+  assert.throws(() => pay(301, "USD", "USD", 300), /supera/); assert.throws(() => Rules.phonePayment({ cobrado: 100, moneda: "ARS", cotizacion: "", medio: "Efectivo" }, "USD", 300), /cotización/);
+});
+test("iPhone: valida los datos y la lista para clientes no muestra costo, IMEI ni notas", () => {
+  assert.throws(() => Rules.validatePhone(phone({ bateria: 101 })), /batería/); assert.throws(() => Rules.validatePhone(phone({ modelo: " " })), /modelo/); assert.throws(() => Rules.validatePhone(phone({ costo: "" })), /costó/);
+  const text = Rules.phoneListText([phone(), phone({ modelo: "iPhone 14" })], (v, c) => `${c} ${v}`);
+  assert.match(text, /──/); assert.doesNotMatch(text, /300|3500|INTERNO/);
+  assert.equal(Rules.searchPhones([soldPhone()], "000011").length, 1); assert.equal(Rules.searchPhones([soldPhone()], "13 azul").length, 1);
+});

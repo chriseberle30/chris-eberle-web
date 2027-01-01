@@ -104,7 +104,7 @@
   const sumMoney = (rows, getter) => rows.reduce((sum, row) => { const value = Number(getter(row)) || 0; if ((row?.moneda || "ARS") === "USD") sum.usd += value; else sum.ars += value; return sum; }, { ars: 0, usd: 0 });
   const toPesos = (sums, rate) => sums.usd ? (rate > 0 ? sums.ars + sums.usd * rate : NaN) : sums.ars;
   const orderProfit = (order) => (Number(order.total) || 0) - (Number(order.costo) || 0);
-  const isPartPurchase = (row) => Boolean(row.orden_id) || /repuesto|stock|mercader|insumo|proveedor/.test(plain(row.categoria)) || /repuesto|orden #?\d/.test(plain(row.concepto));
+  const isPartPurchase = (row) => Boolean(row.orden_id || row.equipo_id) || /repuesto|stock|mercader|insumo|proveedor/.test(plain(row.categoria)) || /repuesto|orden #?\d/.test(plain(row.concepto));
   const SMALL_WORDS = new Set(["del", "las", "los", "local", "gasto", "gastos", "pago", "fijo", "fijos", "mes", "mensual", "para", "por", "con"]);
   function fixedCostOf(row, fixedCosts) {
     const words = plain(row.concepto).split(/[^a-z0-9]+/);
@@ -119,11 +119,12 @@
     return total;
   }
   const deliveredAt = (order) => order.entregada || order.creada;
-  function financeReport({ orders, cash, sales, fixedCosts, start, end, rate }) {
+  function financeReport({ orders, cash, sales, phones = [], fixedCosts, start, end, rate }) {
     const within = (value) => { const d = new Date(value); return d >= start && d < end; };
     const delivered = orders.filter((x) => x.negocio === "i30" && x.estado === "Entregado" && within(deliveredAt(x)));
     const costed = delivered.filter((x) => x.costos_cargados), uncosted = delivered.filter((x) => !x.costos_cargados);
     const soldItems = sales.filter((x) => x.sucursal === "i30" && within(x.creado));
+    const soldPhones = phones.filter((x) => within(x.creado));
     const moves = cash.filter((x) => x.sucursal === "i30" && within(x.creado));
     const income = moves.filter((x) => x.tipo === "Ingreso"), out = moves.filter((x) => x.tipo === "Egreso");
     const parts = out.filter(isPartPurchase), rest = out.filter((x) => !isPartPurchase(x));
@@ -131,12 +132,13 @@
     const pesos = (rows, getter) => toPesos(sumMoney(rows, getter), rate), amountOf = (x) => x.importe;
     const jobsTotal = pesos(costed, (x) => x.total), jobsCost = pesos(costed, (x) => x.costo);
     const salesTotal = pesos(soldItems, (x) => x.total), salesCost = pesos(soldItems, (x) => x.costo_total);
-    const gross = jobsTotal - jobsCost + salesTotal - salesCost, fixed = fixedCostsBetween(fixedCosts, start, end), others = pesos(otherCosts, amountOf);
+    const phonesTotal = pesos(soldPhones, (x) => x.total), phonesCost = pesos(soldPhones, (x) => x.costo_total);
+    const gross = jobsTotal - jobsCost + salesTotal - salesCost + phonesTotal - phonesCost, fixed = fixedCostsBetween(fixedCosts, start, end), others = pesos(otherCosts, amountOf);
     const collected = pesos(income, amountOf), partsPaid = pesos(parts, amountOf), expensesPaid = pesos(rest, amountOf);
     return {
-      delivered, costed, uncosted, sales: soldItems, income, parts, expenses: rest, fixedPaid, otherCosts,
+      delivered, costed, uncosted, sales: soldItems, phones: soldPhones, income, parts, expenses: rest, fixedPaid, otherCosts,
       cash: { collected, parts: partsPaid, expenses: expensesPaid, left: collected - partsPaid - expensesPaid },
-      profit: { jobsTotal, jobsCost, salesTotal, salesCost, gross, fixed, others, net: gross - fixed - others },
+      profit: { jobsTotal, jobsCost, salesTotal, salesCost, phonesTotal, phonesCost, gross, fixed, others, net: gross - fixed - others },
     };
   }
   function periodRange(mode, offset, now, from, to) {
@@ -230,7 +232,41 @@
     if (!(usd > 0)) throw new Error("El importe es menor a un centavo de dólar.");
     return Math.abs(usd - due) <= 0.0101 ? due : usd;
   }
+  // ---- iPhones para vender ----
+  const phoneName = (x) => [x.modelo, x.capacidad, x.color].map(clean).filter(Boolean).join(" ");
+  // La venta con la misma forma que una orden entregada: así saldo, deuda y garantía usan una sola regla. El equipo tomado cuenta como pago.
+  function phoneSale(x) {
+    const currency = x.venta_moneda || "ARS", rate = Number(x.venta_cotizacion), cost = Number(x.costo) || 0, taken = Number(x.tomado_valor) || 0;
+    const converted = (x.costo_moneda || "ARS") === currency ? cost : currency === "USD" ? cost / rate : cost * rate;
+    return { phone: true, id: x.id, negocio: "i30", tipo: "Particular", estado: "Entregado", modelo: clean(x.modelo), imei: x.imei, concepto: phoneName(x), cliente: x.cliente, cliente_id: x.cliente_id, telefono: x.telefono, creada: x.vendido, creado: x.vendido, entregada: x.vendido,
+      moneda: currency, total: Number(x.venta_precio) || 0, costo_total: Math.round(converted * 100) / 100, garantia_dias: x.garantia_dias, garantia_condiciones: x.garantia_condiciones, pagos: [...(taken ? [{ importe: taken }] : []), ...(x.equipo_pagos || [])] };
+  }
+  function validatePhone(input) {
+    const modelo = clean(input.modelo), number = (value, label) => { const n = clean(value) === "" ? NaN : Number(value); if (!Number.isFinite(n) || n < 0) throw new Error(`Ingresá ${label}.`); return Math.round(n * 100) / 100; };
+    if (!modelo) throw new Error("Ingresá el modelo.");
+    const bateria = clean(input.bateria); if (bateria && !(Number.isInteger(Number(bateria)) && Number(bateria) >= 1 && Number(bateria) <= 100)) throw new Error("La batería va de 1 a 100.");
+    const imei = clean(input.imei); if (imei.length > 40) throw new Error("El IMEI es demasiado largo.");
+    return { modelo, capacidad: clean(input.capacidad), color: clean(input.color), condicion: input.condicion === "Nuevo" ? "Nuevo" : "Usado", bateria, imei, detalles: clean(input.detalles), notas: clean(input.notas),
+      costo: number(input.costo, "cuánto te costó"), costo_moneda: input.costo_moneda === "ARS" ? "ARS" : "USD", precio: number(input.precio, "el precio de venta"), precio_moneda: input.precio_moneda === "ARS" ? "ARS" : "USD" };
+  }
+  // Cuánto descuenta de la venta lo que se cobró. Si con el redondeo queda un resto mínimo, salda la venta.
+  function phonePayment({ cobrado, moneda, cotizacion, medio }, saleCurrency, due) {
+    const received = amount(cobrado), rate = amount(cotizacion); if (!(received > 0)) throw new Error("Ingresá cuánto cobraste.");
+    if (!PAYMENT_METHODS.includes(medio)) throw new Error("Elegí un medio de pago válido.");
+    let importe = received; if (moneda !== saleCurrency) { if (!(rate > 0)) throw new Error("Ingresá la cotización que usaste."); if (saleCurrency === "USD") importe = pesosToUsd(received, rate, due); else { importe = Math.round(received * rate * 100) / 100; if (Math.abs(importe - due) <= rate * 0.0101) importe = due; } }
+    if (importe > due + 0.0001) throw new Error("El cobro supera lo que falta pagar.");
+    return { importe, cobrado: received, cobrado_moneda: moneda, cotizacion: moneda === saleCurrency ? null : rate, medio };
+  }
+  function searchPhones(phones, query) {
+    const words = plain(query).split(/\s+/).filter(Boolean), digits = plain(query).replace(/\D/g, ""); if (words.join("").length < 2) return [];
+    const numeric = digits.length >= 4 && !/[^\d\s()+.-]/.test(plain(query));
+    return phones.filter((x) => { const all = plain([phoneName(x), x.imei, x.cliente].filter(Boolean).join(" ")); return words.every((word) => all.includes(word)) || numeric && [x.telefono, x.imei].some((v) => normalizedPhone(v).includes(digits)); });
+  }
+  // Lista para mandar a clientes: nunca incluye costo, IMEI ni notas internas.
+  function phoneListText(phones, format) {
+    return phones.map((x) => [`📱 *${phoneName(x)}*`, [x.condicion, x.bateria ? `batería ${x.bateria}%` : ""].filter(Boolean).join(" · "), clean(x.detalles), `Precio: *${format(x.precio, x.precio_moneda)}*`].filter(Boolean).join("\n")).join("\n\n──────────\n\n");
+  }
   function searchText(row) { return [row.id, row.nombre, row.cliente, row.telefono, row.modelo, row.falla, row.gremio].filter(Boolean).join(" ").toLocaleLowerCase("es-AR"); }
-  return { BRANCHES, ORDER_STATES, PAYMENT_METHODS, validateClient, validateOrder, validatePayment, paid, balance, isVoid, mergeSettings, isUncertain, findSavedPayment, MESSAGE_VARIABLES, DEFAULT_MESSAGES, unknownVariables, fillMessage, JOB_TYPES, jobTypes, warrantyFor, sumMoney, toPesos, orderProfit, isPartPurchase, fixedCostOf, fixedCostsBetween, financeReport, periodRange, profitResult, groupProfit, debtors, deliveredAt, searchAll, warrantyEnd, customerSummary, guildAccounts, splitPayment, pesosToUsd, searchText, normalizedPhone };
+  return { BRANCHES, ORDER_STATES, PAYMENT_METHODS, validateClient, validateOrder, validatePayment, paid, balance, isVoid, mergeSettings, isUncertain, findSavedPayment, MESSAGE_VARIABLES, DEFAULT_MESSAGES, unknownVariables, fillMessage, JOB_TYPES, jobTypes, warrantyFor, sumMoney, toPesos, orderProfit, isPartPurchase, fixedCostOf, fixedCostsBetween, financeReport, periodRange, profitResult, groupProfit, debtors, deliveredAt, searchAll, warrantyEnd, customerSummary, guildAccounts, splitPayment, pesosToUsd, phoneName, phoneSale, validatePhone, phonePayment, searchPhones, phoneListText, searchText, normalizedPhone };
 });
 

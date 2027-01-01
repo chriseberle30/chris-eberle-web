@@ -140,7 +140,7 @@
   function renderBlueQuote(quote, stale = false) {
     if (!quote || !Number(quote.compra) || !Number(quote.venta)) return;
     $("#home-blue-sell").textContent = formatBlue(quote.venta);
-    updateBlueConversion();
+    updateBlueConversion(); renderRateSource();
     const updated = quote.fechaActualizacion ? new Date(quote.fechaActualizacion) : null;
     $("#home-blue-updated").textContent = (stale ? "Último dato guardado · " : "Actualizado · ") +
       (updated && !Number.isNaN(updated.getTime()) ? updated.toLocaleString("es-AR", { dateStyle:"short", timeStyle:"short" }) : "hora no informada") +
@@ -153,10 +153,13 @@
     const output = $("#home-blue-ars");
     if (!input || !output) return;
     const usd = Number(String(input.value || "").replace(",", "."));
-    const cached = localStorage.getItem("e30_blue_quote");
-    let rate = 0;
-    if (cached) { try { rate = Number(JSON.parse(cached).venta) || 0; } catch (_) {} }
+    const rate = getBlueRate();
     output.textContent = usd > 0 && rate > 0 ? formatBlue(usd * rate) : "";
+  }
+  // Con cotización manual, Inicio convierte con la misma que Precios y lo aclara.
+  function renderRateSource() {
+    const manual = data.settings.rateSource === "manual" && Number(data.settings.manualRate) > 0;
+    $("label[for=home-blue-usd]").textContent = manual ? `USD a pesos · tu dólar: ${money(data.settings.manualRate)}` : "USD a pesos";
   }
   async function loadBlueQuote() {
     const cached = localStorage.getItem("e30_blue_quote");
@@ -452,10 +455,33 @@
     $("#modal-form").dataset.action = "save-client"; $("#modal-form").dataset.id = client?.id || "";
   }
   function getE30Settings(){try{return JSON.parse(localStorage.getItem("gestion30_settings")||localStorage.getItem("e30_settings")||"{}")}catch(e){return {}}}
-  function applySettingsToForm(){const s=data.settings;for(const [id,key] of [["cfg-i30-name","i30Name"],["cfg-i30-address","i30Address"],["cfg-i30-phone","i30Phone"],["cfg-i30-social","i30Social"],["cfg-i30-review","i30Review"],["cfg-warranty-days","warrantyDays"],["cfg-warranty-terms","warrantyTerms"],["cfg-currency-mode","currencyMode"],["cfg-rate-source","rateSource"],["cfg-manual-rate","manualRate"],["cfg-theme","theme"]])if(s[key]!=null)$("#"+id).value=s[key];$("#cfg-rate-source").value=s.rateSource||"blue";$("#cfg-currency-mode").value=s.currencyMode||"USD";$("#cfg-theme").value=s.theme||"light";const brandColor=s.primaryColor||"#7654c8";document.documentElement.style.setProperty("--blue",brandColor);document.querySelectorAll("[data-theme-color]").forEach(b=>{const active=b.dataset.themeColor===brandColor;b.classList.toggle("active",active);b.setAttribute("aria-pressed",String(active))});$("#cfg-manual-rate-wrap").hidden=$("#cfg-rate-source").value!=="manual";}
+  function applySettingsToForm(){const s=data.settings;for(const [id,key] of [["cfg-i30-name","i30Name"],["cfg-i30-address","i30Address"],["cfg-i30-phone","i30Phone"],["cfg-i30-social","i30Social"],["cfg-i30-review","i30Review"],["cfg-warranty-days","warrantyDays"],["cfg-warranty-terms","warrantyTerms"],["cfg-currency-mode","currencyMode"],["cfg-rate-source","rateSource"],["cfg-manual-rate","manualRate"],["cfg-theme","theme"]])if(s[key]!=null)$("#"+id).value=s[key];$("#cfg-rate-source").value=s.rateSource||"blue";$("#cfg-currency-mode").value=s.currencyMode||"USD";$("#cfg-theme").value=s.theme||"light";const brandColor=s.primaryColor||"#7654c8";document.documentElement.style.setProperty("--blue",brandColor);document.querySelectorAll("[data-theme-color]").forEach(b=>{const active=b.dataset.themeColor===brandColor;b.classList.toggle("active",active);b.setAttribute("aria-pressed",String(active))});$("#cfg-manual-rate-wrap").hidden=$("#cfg-rate-source").value!=="manual";data.settingsForm=readSettingsForm();renderRateSource();}
   function applyTheme(){const dark=data.settings.theme==="dark";document.body.classList.toggle("theme-dark",dark);$("#theme-toggle").textContent=dark?"☀ Activar modo claro":"☾ Activar modo noche";}
   async function loadCloudSettings(){const {data:sessionData}=await sb.auth.getSession();const user=sessionData?.session?.user;if(!user)return;const {data:row,error}=await sb.from("business_settings").select("settings").eq("owner_id",user.id).maybeSingle();if(error){notice("No se pudieron sincronizar preferencias: "+error.message,true);return;}if(row?.settings){data.settings=row.settings;}else{data.settings={...getE30Settings(),currencyMode:"USD",rateSource:"blue",theme:"light"};const {error:seedError}=await sb.from("business_settings").upsert({owner_id:user.id,settings:data.settings,updated_at:new Date().toISOString()},{onConflict:"owner_id"});if(seedError){notice("No se pudieron migrar las preferencias de este dispositivo: "+seedError.message,true);return;}}localStorage.setItem("gestion30_settings",JSON.stringify(data.settings));applySettingsToForm();applyTheme();renderPrices($("#price-search")?.value||"");renderHomePriceSearch($("#home-price-search")?.value||"");}
-  async function saveE30Settings(){const review=$("#cfg-i30-review").value.trim();if(review&&!/^https:\/\/\S+$/i.test(review))return notice("El link de reseñas tiene que empezar con https://",true);const s={...data.settings,i30Review:review,i30Name:$("#cfg-i30-name").value,i30Address:$("#cfg-i30-address").value,i30Phone:$("#cfg-i30-phone").value,i30Social:$("#cfg-i30-social").value,warrantyDays:Number($("#cfg-warranty-days").value||30),warrantyTerms:$("#cfg-warranty-terms").value,currencyMode:$("#cfg-currency-mode").value,rateSource:$("#cfg-rate-source").value,manualRate:Number($("#cfg-manual-rate").value||0),theme:$("#cfg-theme").value,primaryColor:document.documentElement.style.getPropertyValue("--blue").trim()||"#7654c8"};if(s.rateSource==="manual"&&s.manualRate<=0)return notice("Ingresá una cotización manual mayor a cero.",true);const {data:sessionData}=await sb.auth.getSession();const user=sessionData?.session?.user;if(!user)return notice("Iniciá sesión para guardar la configuración.",true);const {error}=await sb.from("business_settings").upsert({owner_id:user.id,settings:s,updated_at:new Date().toISOString()},{onConflict:"owner_id"});if(error)return notice("No se pudo guardar en la nube: "+error.message,true);data.settings=s;localStorage.setItem("gestion30_settings",JSON.stringify(s));applySettingsToForm();applyTheme();renderPrices($("#price-search")?.value||"");renderHomePriceSearch($("#home-price-search")?.value||"");notice("Configuración guardada y sincronizada en la nube.");}
+  function readSettingsForm() {
+    return { i30Review: $("#cfg-i30-review").value.trim(), i30Name: $("#cfg-i30-name").value, i30Address: $("#cfg-i30-address").value, i30Phone: $("#cfg-i30-phone").value, i30Social: $("#cfg-i30-social").value,
+      warrantyDays: Number($("#cfg-warranty-days").value || 30), warrantyTerms: $("#cfg-warranty-terms").value, currencyMode: $("#cfg-currency-mode").value, rateSource: $("#cfg-rate-source").value,
+      manualRate: Number($("#cfg-manual-rate").value || 0), theme: $("#cfg-theme").value, primaryColor: document.documentElement.style.getPropertyValue("--blue").trim() || "#7654c8" };
+  }
+  // Lee lo último de la nube, le aplica el cambio y guarda: así no pisa lo que se tocó en otro dispositivo.
+  async function storeSettings(change) {
+    const { data: userData, error: userError } = await sb.auth.getUser(); if (userError || !userData.user) throw new Error("La sesión expiró. Volvé a ingresar.");
+    const { data: row, error: readError } = await sb.from("business_settings").select("settings").eq("owner_id", userData.user.id).maybeSingle(); if (readError) throw readError;
+    const settings = change(row?.settings || data.settings);
+    const { error } = await sb.from("business_settings").upsert({ owner_id: userData.user.id, settings, updated_at: new Date().toISOString() }, { onConflict: "owner_id" }); if (error) throw error;
+    data.settings = settings; localStorage.setItem("gestion30_settings", JSON.stringify(settings));
+  }
+  async function saveE30Settings() {
+    const form = readSettingsForm(), before = data.settingsForm;
+    if (form.i30Review && !/^https:\/\/\S+$/i.test(form.i30Review)) return notice("El link de reseñas tiene que empezar con https://", true);
+    if (form.rateSource === "manual" && form.manualRate <= 0) return notice("Ingresá una cotización manual mayor a cero.", true);
+    const button = $("#cfg-save"); button.disabled = true;
+    try { await storeSettings((saved) => Rules.mergeSettings(saved, before, form)); }
+    catch (error) { return notice("No se pudo guardar la configuración: " + (error.message || error), true); }
+    finally { button.disabled = false; }
+    applySettingsToForm(); applyTheme(); renderPrices($("#price-search")?.value || ""); renderHomePriceSearch($("#home-price-search")?.value || ""); updateBlueConversion(); renderDashboard(); renderReports();
+    notice("Configuración guardada y sincronizada en la nube.");
+  }
   const fold = (value) => String(value || "").toLocaleLowerCase("es-AR").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
   const phoneKey = (value) => String(value || "").replace(/\D/g, "").slice(-10);
   // "12p", "i15PM" o "14 pro max" se entienden como el mismo modelo que figura en Precios.
@@ -1275,11 +1301,7 @@
   async function saveFixedCosts(names, amounts) {
     const items = names.map((name, i) => ({ nombre: String(name).trim(), importe: Number(amounts[i] || 0), vacio: !String(name).trim() && !amounts[i] })).filter((x) => !x.vacio).map(({ nombre, importe }) => ({ nombre, importe }));
     if (items.some((x) => !x.nombre || !Number.isFinite(x.importe) || x.importe <= 0)) throw new Error("Cada gasto necesita nombre e importe mayor a cero.");
-    const { data: userData, error: userError } = await sb.auth.getUser(); if (userError || !userData.user) throw new Error("La sesión expiró. Volvé a ingresar.");
-    const { data: row, error: readError } = await sb.from("business_settings").select("settings").eq("owner_id", userData.user.id).maybeSingle(); if (readError) throw readError;
-    const settings = { ...(row?.settings || data.settings), fixedCosts: items };
-    const { error } = await sb.from("business_settings").upsert({ owner_id: userData.user.id, settings, updated_at: new Date().toISOString() }, { onConflict: "owner_id" }); if (error) throw error;
-    data.settings = settings; localStorage.setItem("gestion30_settings", JSON.stringify(settings));
+    await storeSettings((saved) => ({ ...saved, fixedCosts: items }));
   }
   function openClaimForm(claim=null){const orderOpts=data.orders.filter(x=>x.negocio==="i30"&&(x.estado==="Entregado"||Number(x.garantia_dias)>0)).map(x=>String(x.id)+" · "+x.modelo+" · "+(x.cliente||x.gremio||"Cliente"));const body="<div class=\"form-grid\">"+selectField("Orden *","orden_id",orderOpts,claim?String(claim.orden_id)+" · "+(claim.ordenes?.modelo||""):"") +formField("Motivo del reclamo *","motivo",claim?.motivo||"","text","span-2")+selectField("Estado","estado",["Abierto","En revisión","Aprobado","Rechazado","Resuelto"],claim?.estado||"Abierto")+formField("Diagnóstico","diagnostico",claim?.diagnostico||"","text","span-2")+formField("Resolución","resolucion",claim?.resolucion||"","text","span-2")+"</div>";openModal(claim?"Reclamo #"+claim.id:"Nuevo reclamo","GARANTÍA",body,actionButtons());$("#modal-form").dataset.action="save-claim";$("#modal-form").dataset.id=claim?.id||"";}
   function bindEvents() {

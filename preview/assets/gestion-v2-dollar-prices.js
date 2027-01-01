@@ -234,8 +234,7 @@
     finally { button.disabled = false; }
   }
   // Lee todo desde la base, incluido el historial de E30. Si una tabla falla, no genera un respaldo incompleto.
-  async function createDataBackup() {
-    notice("Preparando respaldo completo…");
+  async function readAllData() {
     const missing = [];
     const extra = (name, job) => job.catch(() => { missing.push(name); return null; });
     const [allOrders, clients, prices, cash, stockItems, sales, claims, orderParts, orderHistory, stockMoves, settings, phones, phonePayments] = await Promise.all([
@@ -245,10 +244,14 @@
       extra("configuración", (async () => { const { data: row, error } = await sb.from("business_settings").select("settings").maybeSingle(); if (error) throw error; return row?.settings || null; })()),
       data.phonesOn ? fetchAllRows("equipos") : [], data.phonesOn ? fetchAllRows("equipo_pagos") : [],
     ]);
-    const backup = { app: "Gestion30", version: 3, missing, createdAt: new Date().toISOString(), data: {
+    return { missing, data: {
       clients, orders: allOrders.filter((order) => !order.borrada), prices, trash: allOrders.filter((order) => order.borrada),
       cash, stockItems, sales, claims, orderParts, orderHistory, stockMoves, settings, phones, phonePayments
-    }};
+    } };
+  }
+  async function createDataBackup() {
+    notice("Preparando respaldo completo…");
+    const { missing, data: saved } = await readAllData(), backup = { app: "Gestion30", version: 3, missing, createdAt: new Date().toISOString(), data: saved };
     const blob = new Blob([JSON.stringify(backup, null, 2)], { type: "application/json" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
@@ -259,6 +262,59 @@
     notice(missing.length ? `Respaldo descargado, pero sin: ${missing.join(", ")}.` : "Respaldo descargado (sin las fotos). Guardalo también en otro lugar seguro.", Boolean(missing.length));
   }
 
+  // ---- Restaurar un respaldo ----
+  // Necesita la migración 20270103. Compara el archivo con lo actual y agrega solo lo que falta.
+  async function chooseBackupFile() {
+    const input = document.createElement("input"); input.type = "file"; input.accept = ".json,application/json";
+    input.addEventListener("change", () => { if (input.files?.[0]) openRestore(input.files[0]); }, { once: true }); input.click();
+  }
+  function restoreUnitText({ table, row: x }) {
+    return {
+      clientes: () => [x.nombre, x.telefono || "Sin teléfono"], ordenes: () => [`#${x.id} · ${x.modelo || "Equipo"}`, `${x.cliente || x.gremio || "Sin nombre"} · ${shortDay(x.creada)}${x.borrada ? " · en papelera" : ""}`, orderMoney(x.total, x)],
+      equipos: () => [Rules.phoneName(x), x.vendido ? `Vendido a ${x.cliente} el ${shortDay(x.vendido)}` : "Disponible", x.vendido ? orderMoney(x.venta_precio, x.venta_moneda) : orderMoney(x.precio, x.precio_moneda)], ventas: () => [`Venta #${x.id} · ${x.concepto || "Venta"}`, `${x.cliente || "Consumidor final"} · ${shortDay(x.creado)}`, money(x.total)],
+      stock_items: () => [x.nombre, `${Number(x.cantidad)} en stock`, money(x.precio)], precios: () => [x.modelo, x.servicio, money(x.precio)], reclamos_garantia: () => [`Orden #${x.orden_id}`, x.motivo],
+      caja_movimientos: () => [x.concepto, `${x.tipo} · ${shortDay(x.creado)}`, orderMoney(x.importe, x)], pagos: () => { const order = [...data.orders, ...data.trash].find((o) => String(o.id) === String(x.orden_id)); return [`Orden #${x.orden_id} · ${order?.modelo || "Equipo"}`, `${x.medio || "Efectivo"} · ${shortDay(x.creado)}`, orderMoney(x.importe, order)]; },
+    }[table]();
+  }
+  async function openRestore(file) {
+    if (data.busy) return; data.busy = true;
+    try {
+      notice("Comparando el respaldo con lo que tenés ahora…");
+      const backup = Rules.readBackup(await file.text()), { error } = await sb.rpc("e30_restaurar_respaldo", { p_datos: {}, p_enlaces: {} });
+      if (error) throw error.code === "PGRST202" ? new Error("Restaurar todavía no está activado en tu base.") : error;
+      const current = await readAllData(); if (current.missing.length) throw new Error(`No se pudo leer ${current.missing.join(" ni ")}. Probá de nuevo.`);
+      const plan = Rules.restorePlan(backup.data, current.data), made = date(backup.createdAt); $("#notice").hidden = true;
+      if (plan.clash) throw new Error("Este respaldo es de otra base: hay números iguales que son de registros distintos. No se cambió nada.");
+      const skipped = plan.skipped ? `<p class="muted">${plan.skipped === 1 ? "Hay 1 pago, repuesto o movimiento de Caja que no se restaura solo" : `Hay ${plan.skipped} pagos, repuestos o movimientos de Caja que no se restauran solos`}, porque su orden o venta sigue cargada y podrían no coincidir los números. Revisalos ahí.</p>` : "";
+      if (!plan.groups.length && !plan.settings) { openModal("No falta nada", "RESPALDO", `<p>Todo lo que se puede recuperar del respaldo del ${made} ya está en Gestion30.</p>${skipped}`, '<button class="button" type="button" data-close>Cerrar</button>'); $("#modal-form").dataset.action = "dismiss"; return; }
+      const row = (group, x, i) => { const [title, detail, value] = restoreUnitText(x); return `<label class="check-row"><input type="checkbox" data-restore-unit="${group.key}:${i}" ${group.checked ? "checked" : ""}><span><b>${esc(title)}</b><small>${esc(detail || "")}</small></span>${value ? `<b class="money">${value}</b>` : ""}</label>`; };
+      openModal("Restaurar respaldo", `DEL ${made}`, `<p>Esto está en el respaldo y <b>ya no está en Gestion30</b>. Se agrega solo lo que dejes tildado. Lo que tenés cargado no se cambia ni se borra.</p><p class="muted">Si borraste algo a propósito, destildalo para que no vuelva. Las fotos no están en el respaldo.</p>
+        ${plan.groups.map((group) => `<div class="restore-group"><label class="check-row"><input type="checkbox" data-restore-group="${group.key}" ${group.checked ? "checked" : ""}><span><b>${group.label}</b>${group.key === "pagos" ? "<small>Pueden haberse borrado a propósito. Revisalos antes de tildarlos.</small>" : ""}</span><b class="money">${group.units.length}</b></label>${group.plain ? "" : `<details><summary>Ver detalle</summary>${group.units.map((x, i) => row(group, x, i)).join("")}</details>`}</div>`).join("")}
+        ${plan.settings ? '<label class="check-row"><input type="checkbox" id="restore-settings"><span><b>Usar la configuración del respaldo</b><small>Es distinta a la actual y la reemplaza: datos del negocio, mensajes, garantía y gastos fijos.</small></span></label>' : ""}${skipped}${backup.missing?.length ? `<p class="delivery-warning">Este respaldo se descargó sin: ${esc(backup.missing.join(", "))}.</p>` : ""}`, actionButtons("Cancelar", "Restaurar lo tildado"));
+      const form = $("#modal-form"), body = $("#modal-body"); form.dataset.action = "restore-backup"; form._restore = plan;
+      body.querySelectorAll("[data-restore-group]").forEach((main) => {
+        const units = [...main.closest(".restore-group").querySelectorAll("[data-restore-unit]")];
+        main.addEventListener("change", () => { units.forEach((x) => { x.checked = main.checked; }); });
+        units.forEach((x) => x.addEventListener("change", () => { const on = units.filter((y) => y.checked).length; main.checked = on === units.length; main.indeterminate = on > 0 && on < units.length; }));
+      });
+    } catch (error) { notice(Rules.isUncertain(error) ? "No hay conexión. No se cambió nada." : error.message || "No se pudo leer el respaldo.", true); }
+    finally { data.busy = false; }
+  }
+  async function restoreBackup(form) {
+    const plan = form._restore, attempt = data.attempt ||= {}, ticked = (key) => $(`[data-restore-group="${key}"]`).checked;
+    if (!attempt.restore) {
+      const units = plan.groups.flatMap((group) => group.plain ? (ticked(group.key) ? group.units : []) : group.units.filter((_, i) => $(`[data-restore-unit="${group.key}:${i}"]`).checked)), withSettings = Boolean($("#restore-settings")?.checked);
+      if (!units.length && !withSettings) throw new Error("Tildá al menos una cosa para restaurar.");
+      if (!window.confirm(`${units.length ? `Se ${units.length === 1 ? "va a agregar 1 elemento" : `van a agregar ${units.length} elementos`}. Lo que tenés cargado no se cambia.` : ""}${withSettings ? " La configuración actual se reemplaza por la del respaldo." : ""} ¿Restaurar?`.trim())) return false;
+      attempt.restore = { ...Rules.restorePayload(plan, units), withSettings, count: units.length };
+    }
+    // Repetir después de un corte es seguro: lo que ya entró no se duplica.
+    const { rows, links, withSettings, count } = attempt.restore;
+    try { const { error } = await sb.rpc("e30_restaurar_respaldo", { p_datos: rows, p_enlaces: links }); if (error) throw error; }
+    catch (error) { if (!Rules.isUncertain(error)) attempt.restore = null; throw error; }
+    if (withSettings) { await storeSettings((saved) => ({ ...saved, ...plan.settings })); await loadCloudSettings(); }
+    notice(`Respaldo restaurado: ${[count ? (count === 1 ? "volvió 1 elemento" : `volvieron ${count} elementos`) : "", withSettings ? "configuración recuperada" : ""].filter(Boolean).join(" y ")}.`); return true;
+  }
   const dayStart = (value, offset = 0) => { const d = new Date(value); return new Date(d.getFullYear(), d.getMonth(), d.getDate() + offset); };
   const daysSince = (value) => Math.round((dayStart(Date.now()) - dayStart(value)) / 86400000);
   let amountsHidden = false; try { amountsHidden = localStorage.getItem("gestion30_hide_amounts") === "1"; } catch { /* sin almacenamiento */ }
@@ -1303,6 +1359,7 @@
         const count = await registerGuildPayment(form, values); guildKey = form.dataset.id;
         notice(`Cobro registrado en ${count === 1 ? "1 orden" : `${count} órdenes`}.`);
       }
+      if (action === "restore-backup" && !await restoreBackup(form)) return;
       if (["save-phone", "sell-phone", "pay-phone"].includes(action)) { phoneId = await savePhone(action, form, values); if (!phoneId) return; }
       closeModal(); await refresh();
       if (phoneId) { openPhone(phoneId); if (action === "sell-phone" && window.confirm("Venta registrada. ¿Imprimir el comprobante?")) printPhoneTicket(phoneId); }
@@ -1318,7 +1375,7 @@
     } catch (error) {
       if (Rules.isUncertain(error)) {
         (data.attempt ||= {}).uncertain = true;
-        notice(["create-order", "save-payment", "save-phone", "sell-phone", "pay-phone"].includes(action) ? "Se cortó la conexión y no sabemos si se guardó. Volvé a tocar el botón: primero revisamos para no duplicar." : "Se cortó la conexión y no sabemos si se guardó. Revisalo antes de repetir.", true);
+        notice(["create-order", "save-payment", "save-phone", "sell-phone", "pay-phone", "restore-backup"].includes(action) ? "Se cortó la conexión y no sabemos si se guardó. Volvé a tocar el botón: primero revisamos para no duplicar." : "Se cortó la conexión y no sabemos si se guardó. Revisalo antes de repetir.", true);
       } else notice(error.message || "No se pudo guardar el cambio.", true);
     }
     finally { data.busy = false; }
@@ -1864,7 +1921,7 @@
     $("#home-restock-send").addEventListener("click", sendRestockList);
     $("#day-hide").addEventListener("click", () => { amountsHidden = !amountsHidden; try { localStorage.setItem("gestion30_hide_amounts", amountsHidden ? "1" : "0"); } catch { /* sin almacenamiento */ } renderDay(); });
     $("#day-bars").addEventListener("click", (event) => { const bar = event.target.closest("[data-day-text]"); if (bar) $("#day-detail").textContent = bar.dataset.dayText; });
-    $("#home-backup").addEventListener("click", downloadDataBackup);
+    $("#home-backup").addEventListener("click", downloadDataBackup); $("#restore-backup").addEventListener("click", chooseBackupFile);
     $("#home-view-orders").addEventListener("click", () => setView("ordenes"));
     $("#budget-add").addEventListener("click", () => notice("El formulario de presupuestos se incorpora en la siguiente etapa."));
     $("#new-client").addEventListener("click", () => openClientForm());

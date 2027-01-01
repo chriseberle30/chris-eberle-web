@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="theme-color" content="#0b1428">
   <title>Gestion30 · Sistema de gestión</title>
-  <link rel="stylesheet" href="assets/gestion-v2-dollar-prices.css?v=16" media="screen">
+  <link rel="stylesheet" href="assets/gestion-v2-dollar-prices.css?v=17" media="screen">
   <link rel="stylesheet" href="assets/gestion-v2-print.css?v=2">
 <script>window.addEventListener("error",function(e){var p=document.querySelector("#loading-screen p");if(p)p.textContent="No se pudo iniciar Gestión: "+(e.message||"error al cargar un archivo");});window.addEventListener("unhandledrejection",function(e){var p=document.querySelector("#loading-screen p");var r=e.reason;if(p)p.textContent="Error al conectar: "+(r&&r.message?r.message:String(r||"error desconocido"));});</script>
   <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js" defer></script>
@@ -31,9 +31,9 @@
     }
     function ready() { return new Promise(function (resolve) { if (document.readyState !== "loading") resolve(); else document.addEventListener("DOMContentLoaded", resolve); }); }
     ready().then(function () { return library(0); })
-      .then(function () { return load("assets/e30-gestion-domain.js?v=i30-8"); })
+      .then(function () { return load("assets/e30-gestion-domain.js?v=i30-9"); })
       .then(function () { return load("assets/gestion-v2-xlsx.js?v=1"); })
-      .then(function () { return load("assets/gestion-v2-dollar-prices.js?v=24"); })
+      .then(function () { return load("assets/gestion-v2-dollar-prices.js?v=25"); })
       .catch(function () {
         var text = document.querySelector("#loading-screen p"); if (!text) return;
         text.textContent = "No se pudo cargar el sistema. Revisá internet y volvé a intentar. ";
@@ -192,7 +192,7 @@ qz.security.setSignaturePromise(function(toSign){
           </div>
           <div data-settings-section="gastos" hidden><div class="panel-heading"><div><h2>Gastos fijos</h2><p class="muted">En pesos por mes. Se usan en Reportes.</p></div><button type="button" class="button primary" id="cfg-fixed-edit">Editar gastos fijos</button></div><div id="cfg-fixed-list"></div></div>
           <div data-settings-section="apariencia" hidden><div class="panel-heading"><div><h2>Apariencia</h2><p class="muted">Se guarda al elegirla.</p></div></div><div class="form-grid"><div class="field"><label for="cfg-theme">Modo</label><select id="cfg-theme"><option value="light">Claro</option><option value="dark">Oscuro</option></select></div></div></div>
-          <div data-settings-section="respaldo" hidden><div class="panel-heading"><div><h2>Respaldo</h2><p class="muted">Descarga un archivo con clientes, órdenes, cobros, precios, caja, stock y ajustes. Guardalo en un lugar privado.</p></div></div><button id="home-backup" class="button primary" type="button">Descargar respaldo</button><p id="home-backup-status" class="muted home-backup-status">Respaldo: todavía no descargado</p></div>
+          <div data-settings-section="respaldo" hidden><div class="panel-heading"><div><h2>Respaldo</h2><p class="muted">Descarga un archivo con clientes, órdenes, cobros, precios, caja, stock y ajustes. Guardalo en un lugar privado.</p></div></div><button id="home-backup" class="button primary" type="button">Descargar respaldo</button><p id="home-backup-status" class="muted home-backup-status">Respaldo: todavía no descargado</p><div class="restore-box"><h2>Restaurar</h2><p class="muted">Elegí un respaldo y te mostramos qué falta. Recuperás solo eso: lo que tenés cargado no se cambia.</p><button id="restore-backup" class="button" type="button">Elegir un respaldo</button></div></div>
           <div id="cfg-save-bar" class="toolbar"><button id="cfg-save" class="button primary" type="button">Guardar configuración</button><button id="cfg-discard" class="button" type="button" hidden>Descartar cambios</button><span id="cfg-status" class="muted" role="status"></span></div>
         </div></section><section id="view-papelera" class="view" hidden><div class="panel table-panel"><div class="panel-heading"><div><h2>Órdenes eliminadas</h2><p class="muted">Se conservan y pueden restaurarse</p></div></div><div id="trash-list" class="orders-list"></div></div></section>
       </main>

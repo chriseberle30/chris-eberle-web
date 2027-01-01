@@ -235,6 +235,10 @@ button.client-card{width:100%;color:inherit;font:inherit;text-align:left}
 #phones-copy{margin-left:auto}
 #phones-copy:not([hidden])+.button{margin-left:0}
 #phone-clients,.section-title+.form-grid{margin-top:8px}
+.restore-box{margin-top:24px;padding-top:20px;border-top:1px solid var(--line)}
+.restore-box .button{margin-top:12px}
+.restore-group summary{min-height:var(--control);display:flex;align-items:center;color:var(--link);font-weight:600;cursor:pointer}
+.restore-group details{padding-left:34px;border-bottom:1px solid var(--line)}
 
 /* 11 · Reportes ------------------------------------------------------------ */
 .report-nav{display:flex;align-items:center;justify-content:center;gap:16px;margin-bottom:var(--gap)}

@@ -289,7 +289,60 @@
   function phoneListText(phones, format) {
     return phones.map((x) => [`📱 *${phoneName(x)}*`, [x.condicion, x.bateria ? `batería ${x.bateria}%` : ""].filter(Boolean).join(" · "), clean(x.detalles), `Precio: *${format(x.precio, x.precio_moneda)}*`].filter(Boolean).join("\n")).join("\n\n──────────\n\n");
   }
+  // ---- Restaurar un respaldo ----
+  // Solo se agrega lo que falta. Cada elemento arrastra lo suyo: una orden vuelve con sus pagos, repuestos, historial y Caja.
+  const RESTORE_CHILDREN = { ordenes: [["pagos", "orden_id"], ["caja_movimientos", "orden_id"], ["orden_repuestos", "orden_id"], ["orden_historial", "orden_id"], ["reclamos_garantia", "orden_id"]], pagos: [["caja_movimientos", "pago_id"]], ventas: [["venta_items", "venta_id"], ["caja_movimientos", "venta_id"]], equipos: [["equipo_pagos", "equipo_id"], ["caja_movimientos", "equipo_id"], ["equipos", "recibido_en"]], stock_items: [["stock_movimientos", "item_id"]] };
+  const RESTORE_LINKS = { ordenes: { cliente_id: "clientes" }, equipos: { cliente_id: "clientes", recibido_en: "equipos" }, pagos: { orden_id: "ordenes" }, caja_movimientos: { orden_id: "ordenes", pago_id: "pagos", venta_id: "ventas", equipo_id: "equipos" }, venta_items: { venta_id: "ventas", item_id: "stock_items" }, stock_movimientos: { item_id: "stock_items" }, orden_repuestos: { orden_id: "ordenes", item_id: "stock_items", caja_id: "caja_movimientos" }, orden_historial: { orden_id: "ordenes" }, reclamos_garantia: { orden_id: "ordenes" }, equipo_pagos: { equipo_id: "equipos" } };
+  const without = (row, key) => { const copy = { ...row }; delete copy[key]; return copy; };
+  function restoreTables(saved) {
+    const orders = [...(saved.orders || []), ...(saved.trash || [])], sales = saved.sales || [];
+    const rows = { clientes: saved.clients, stock_items: saved.stockItems, precios: saved.prices, ordenes: orders.map((x) => without(x, "pagos")), ventas: sales.map((x) => without(x, "venta_items")), equipos: saved.phones, pagos: orders.flatMap((x) => x.pagos || []), caja_movimientos: saved.cash, venta_items: sales.flatMap((x) => x.venta_items || []), stock_movimientos: saved.stockMoves, orden_repuestos: saved.orderParts, orden_historial: saved.orderHistory, reclamos_garantia: saved.claims, equipo_pagos: saved.phonePayments };
+    return Object.fromEntries(Object.entries(rows).map(([name, list]) => [name, new Map((list || []).map((x) => [String(x.id), x]))]));
+  }
+  function readBackup(text) {
+    let file; try { file = JSON.parse(text); } catch { throw new Error("Este archivo no es un respaldo de Gestion30 o está dañado."); }
+    const saved = file?.data, lists = ["clients", "orders", "prices", "trash", "cash", "stockItems", "sales", "claims"];
+    if (file?.app !== "Gestion30" || !saved || lists.some((key) => !Array.isArray(saved[key])) || [...saved.orders, ...saved.trash].some((x) => !Array.isArray(x.pagos))) throw new Error("Este archivo no es un respaldo completo de Gestion30.");
+    return file;
+  }
+  function restorePlan(saved, current) {
+    const old = restoreTables(saved), now = restoreTables(current), when = (x) => x.creada || x.creado, missing = (table) => [...old[table].values()].filter((x) => !now[table].has(String(x.id)));
+    // El mismo número con otra fecha de creación es otro registro: el archivo es de otra base.
+    const clash = Object.keys(old).some((table) => [...old[table]].some(([id, x]) => { const y = now[table].get(id); return y && when(x) && when(y) && new Date(when(x)).getTime() !== new Date(when(y)).getTime(); }));
+    const gone = (table, id) => id != null && old[table].has(String(id)) && !now[table].has(String(id)), E30 = (x) => (x.negocio || x.sucursal) === "E30", unit = (table, x) => ({ table, id: String(x.id), row: x });
+    const orders = missing("ordenes"), cash = missing("caja_movimientos"), sales = missing("ventas"), parts = new Set([...old.orden_repuestos.values()].map((x) => String(x.caja_id)));
+    // El gasto de un repuesto vuelve solo junto con su orden: si se sacó de una orden que sigue cargada, no se ofrece suelto.
+    const loose = cash.filter((x) => !x.orden_id && !x.pago_id && !x.venta_id && !x.equipo_id && !parts.has(String(x.id)));
+    const currentOrders = new Map([...(current.orders || []), ...(current.trash || [])].map((x) => [String(x.id), x])), payments = missing("pagos").filter((x) => now.ordenes.has(String(x.orden_id)));
+    // Un pago borrado solo se ofrece si entra en el saldo actual: si ya lo volviste a cargar, no entra.
+    const payable = payments.filter((x) => Number(x.importe) <= balance(currentOrders.get(String(x.orden_id))) + 0.0001);
+    const groups = [
+      ["clientes", "Clientes", missing("clientes")], ["ordenes", "Órdenes", orders.filter((x) => !E30(x))], ["equipos", "iPhones para vender", missing("equipos").filter((x) => !x.borrado)], ["ventas", "Ventas", sales.filter((x) => !E30(x))],
+      ["stock_items", "Artículos de stock", missing("stock_items")], ["precios", "Precios", missing("precios")], ["reclamos_garantia", "Reclamos de garantía", missing("reclamos_garantia").filter((x) => now.ordenes.has(String(x.orden_id)))], ["caja_movimientos", "Movimientos de Caja", loose.filter((x) => !E30(x))],
+    ].map(([key, label, rows]) => ({ key, label, checked: true, units: rows.map((x) => unit(key, x)) }));
+    groups.push({ key: "historial", label: "Historial anterior", plain: true, checked: true, units: [...orders.filter(E30).map((x) => unit("ordenes", x)), ...sales.filter(E30).map((x) => unit("ventas", x)), ...loose.filter(E30).map((x) => unit("caja_movimientos", x))] });
+    groups.push({ key: "pagos", label: "Pagos borrados de órdenes que siguen cargadas", checked: false, units: payable.map((x) => unit("pagos", x)) });
+    const orphan = (table, link, parent) => missing(table).filter((x) => x[link] != null && !gone(parent, x[link])).length;
+    const skipped = payments.length - payable.length + orphan("orden_repuestos", "orden_id", "ordenes") + orphan("equipo_pagos", "equipo_id", "equipos") + cash.filter((x) => [["pago_id", "pagos"], ["venta_id", "ventas"]].some(([link, parent]) => x[link] != null && now[parent].has(String(x[link])))).length;
+    return { old, now, clash, groups: groups.filter((x) => x.units.length), skipped, settings: Object.keys(saved.settings || {}).some((key) => JSON.stringify(saved.settings[key]) !== JSON.stringify(current.settings?.[key])) ? saved.settings : null };
+  }
+  function restorePayload({ old, now }, units) {
+    const added = new Map(), rows = {}, links = {};
+    const add = (table, id) => {
+      const key = `${table}:${id}`, source = old[table].get(String(id)); if (added.has(key) || now[table].has(String(id)) || !source) return;
+      const row = { ...source }; added.set(key, row); (rows[table] ||= []).push(row);
+      Object.entries(RESTORE_LINKS[table] || {}).forEach(([link, parent]) => { if (row[link] == null) return; add(parent, row[link]); if (!added.has(`${parent}:${row[link]}`) && !now[parent].has(String(row[link]))) row[link] = null; });
+      (RESTORE_CHILDREN[table] || []).forEach(([child, link]) => old[child].forEach((x) => { if (x[link] != null && String(x[link]) === String(id)) add(child, x.id); }));
+    };
+    units.forEach((x) => add(x.table, x.id));
+    // Lo que sigue cargado pero perdió su orden, cliente o pago se vuelve a unir a lo restaurado.
+    Object.entries(RESTORE_LINKS).forEach(([table, fields]) => now[table].forEach((current, id) => {
+      const source = old[table].get(id), fix = source ? Object.entries(fields).filter(([link, parent]) => current[link] == null && source[link] != null && added.has(`${parent}:${source[link]}`)).map(([link]) => [link, source[link]]) : [];
+      if (fix.length) (links[table] ||= []).push({ id: source.id, ...Object.fromEntries(fix) });
+    }));
+    return { rows, links };
+  }
   function searchText(row) { return [row.id, row.nombre, row.cliente, row.telefono, row.modelo, row.falla, row.gremio].filter(Boolean).join(" ").toLocaleLowerCase("es-AR"); }
-  return { BRANCHES, ORDER_STATES, PAYMENT_METHODS, validateClient, validateOrder, validatePayment, paid, balance, isVoid, mergeSettings, isUncertain, findSavedPayment, MESSAGE_VARIABLES, DEFAULT_MESSAGES, unknownVariables, fillMessage, JOB_TYPES, jobTypes, warrantyFor, sumMoney, toPesos, orderProfit, isPartPurchase, fixedCostOf, fixedCostsBetween, financeReport, periodRange, profitResult, groupProfit, debtors, deliveredAt, searchAll, warrantyEnd, customerSummary, guildAccounts, splitPayment, pesosToUsd, phoneColors, phoneStorage, phoneName, phoneSale, validatePhone, phonePayment, searchPhones, phoneListText, searchText, normalizedPhone };
+  return { BRANCHES, ORDER_STATES, PAYMENT_METHODS, validateClient, validateOrder, validatePayment, paid, balance, isVoid, mergeSettings, isUncertain, findSavedPayment, MESSAGE_VARIABLES, DEFAULT_MESSAGES, unknownVariables, fillMessage, JOB_TYPES, jobTypes, warrantyFor, sumMoney, toPesos, orderProfit, isPartPurchase, fixedCostOf, fixedCostsBetween, financeReport, periodRange, profitResult, groupProfit, debtors, deliveredAt, searchAll, warrantyEnd, customerSummary, guildAccounts, splitPayment, pesosToUsd, phoneColors, phoneStorage, phoneName, phoneSale, validatePhone, phonePayment, searchPhones, phoneListText, readBackup, restorePlan, restorePayload, searchText, normalizedPhone };
 });
 

@@ -80,3 +80,7 @@ body.theme-dark .day-track i{background:#4d5f7c}
 }
 .home-block-head .link-button{font-size:14px;font-weight:600;text-decoration:none}
 body.theme-dark #view-inicio #home-orders-list{background:transparent!important}
+
+/* Error dentro de una ventana: siempre a la vista, al lado de los botones */
+.modal-error{margin:0;padding:12px 24px;background:#fef3f2;color:#b42318;border-top:1px solid #fecdca;font-size:14px;font-weight:600}
+body.theme-dark .modal-error{background:#3a1a1c;color:#ffb4ab;border-color:#6b2a2c}

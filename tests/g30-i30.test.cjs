@@ -71,3 +71,39 @@ test("Inicio compara el día con ayer y permite ocultar los montos", () => {
   assert.match(app, /para igualarlo/);
   assert.doesNotMatch(app, /#home-income/);
 });
+
+test("una orden cancelada o no reparable no tiene saldo pendiente", () => {
+  assert.equal(Rules.balance({ estado: "Cancelado", total: 100, pagos: [] }), 0);
+  assert.equal(Rules.balance({ estado: "No reparable", total: 100, pagos: [{ importe: 20 }] }), 0);
+  assert.equal(Rules.balance({ estado: "Entregado", total: 100, pagos: [{ importe: 20 }] }), 80);
+});
+
+test("guardar la configuración solo cambia lo que se tocó en este dispositivo", () => {
+  const before = { i30Address: "A", i30Phone: "1", warrantyDays: 30 };
+  const after = { i30Address: "B", i30Phone: "1", warrantyDays: 30 };
+  const cloud = { i30Address: "A", i30Phone: "2", warrantyDays: 60, fixedCosts: [{ nombre: "Alquiler", importe: 5 }] };
+  assert.deepEqual(Rules.mergeSettings(cloud, before, after), { ...cloud, i30Address: "B" });
+  assert.deepEqual(Rules.mergeSettings(null, {}, { theme: "dark" }), { theme: "dark" });
+});
+
+test("un corte de conexión se distingue de un rechazo", () => {
+  ["TypeError: Failed to fetch", "Load failed", "NetworkError when attempting to fetch resource.", "504 Gateway Time-out"].forEach((text) => assert.equal(Rules.isUncertain(new Error(text)), true, text));
+  ["El pago supera el saldo pendiente.", "permission denied", ""].forEach((text) => assert.equal(Rules.isUncertain(new Error(text)), false, text));
+});
+
+test("al reintentar un pago se reconoce el que ya había entrado", () => {
+  const rows = [{ id: 1, importe: "50.00", medio: "Efectivo" }, { id: 2, importe: 50, medio: "Efectivo" }];
+  assert.equal(Rules.findSavedPayment(rows, [1], { importe: "50", medio: "Efectivo" }).id, 2);
+  assert.equal(Rules.findSavedPayment(rows, [1, 2], { importe: "50", medio: "Efectivo" }), null);
+  assert.equal(Rules.findSavedPayment(rows, [1], { importe: "50", medio: "Tarjeta" }), null);
+});
+
+test("editar una orden no borra lo que el formulario no muestra", () => {
+  assert.match(app, /delete payload\.trabajo_realizado; delete payload\.garantia_condiciones/);
+  assert.match(app, /payload\.telefono = values\.gremio_telefono/);
+});
+
+test("los listados no tienen un tope fijo que recorte los totales", () => {
+  assert.doesNotMatch(app, /\.limit\((500|1000|1500|2000|3000)\)\.?\s*,/);
+  assert.match(app, /fetchPages\(\(\) => ordersQuery\(trash, search\)\)/);
+});

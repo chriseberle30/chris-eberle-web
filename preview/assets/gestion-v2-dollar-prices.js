@@ -218,13 +218,15 @@
   // Lee todo desde la base, incluido el historial de E30. Si una tabla falla, no genera un respaldo incompleto.
   async function createDataBackup() {
     notice("Preparando respaldo completo…");
-    const [allOrders, clients, prices, cash, stockItems, sales, claims, orderParts] = await Promise.all([
+    const missing = [];
+    const extra = (name, job) => job.catch(() => { missing.push(name); return null; });
+    const [allOrders, clients, prices, cash, stockItems, sales, claims, orderParts, orderHistory, stockMoves, settings] = await Promise.all([
       fetchAllRows("ordenes", "*,pagos(id,importe,medio,creado)"), fetchAllRows("clientes"), fetchAllRows("precios"),
       fetchAllRows("caja_movimientos"), fetchAllRows("stock_items"), fetchAllRows("ventas", "*,venta_items(*)"), fetchAllRows("reclamos_garantia"), fetchAllRows("orden_repuestos"),
     ]);
-    const backup = { app: "Gestion30", version: 2, createdAt: new Date().toISOString(), data: {
+    const backup = { app: "Gestion30", version: 3, missing, createdAt: new Date().toISOString(), data: {
       clients, orders: allOrders.filter((order) => !order.borrada), prices, trash: allOrders.filter((order) => order.borrada),
-      cash, stockItems, sales, claims, orderParts
+      cash, stockItems, sales, claims, orderParts, orderHistory, stockMoves, settings
     }};
     const blob = new Blob([JSON.stringify(backup, null, 2)], { type: "application/json" });
     const url = URL.createObjectURL(blob);
@@ -233,7 +235,7 @@
     document.body.appendChild(link); link.click(); link.remove(); URL.revokeObjectURL(url);
     localStorage.setItem("e30_last_backup_download", backup.createdAt);
     updateBackupStatus();
-    notice("Respaldo descargado. Guardalo también en otro lugar seguro.");
+    notice(missing.length ? `Respaldo descargado, pero sin: ${missing.join(", ")}.` : "Respaldo descargado (sin las fotos). Guardalo también en otro lugar seguro.", Boolean(missing.length));
   }
 
   const dayStart = (value, offset = 0) => { const d = new Date(value); return new Date(d.getFullYear(), d.getMonth(), d.getDate() + offset); };

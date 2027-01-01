@@ -25,7 +25,10 @@
   const data = { clients: [], orders: [], prices: [], trash: [], cash: [], stockItems: [], sales: [], claims: [], view: "inicio", busy: false, queryTimer: null, settings: {} };
 
   function notice(message, error = false) {
-    const box = $("#notice"); box.textContent = message; box.classList.toggle("error", error); box.hidden = false;
+    const box = $("#notice"), modal = $("#modal");
+    // Con una ventana abierta, un aviso suelto queda tapado: el error va adentro, al lado de los botones.
+    if (error && modal.open) { const inside = $("#modal-error"); inside.textContent = message; inside.hidden = false; box.hidden = true; return; }
+    (modal.open ? modal : document.body).append(box); box.textContent = message; box.classList.toggle("error", error); box.hidden = false;
     clearTimeout(notice.timer); notice.timer = setTimeout(() => { box.hidden = true; }, error ? 6500 : 3200);
   }
   function setConnected(value, label) {
@@ -43,9 +46,16 @@
   function openModal(title, eyebrow, body, actions) {
     $("#modal-title").textContent = title; $("#modal-eyebrow").textContent = eyebrow;
     $("#modal-body").innerHTML = body; $("#modal-actions").innerHTML = actions;
+    $("#modal-error").hidden = true; data.modalDirty = false; data.attempt = null;
     const modal = $("#modal"); if (!modal.open) modal.showModal();
   }
-  function closeModal() { const modal = $("#modal"); if (modal.open) modal.close(); }
+  function closeModal() { const modal = $("#modal"); data.modalDirty = false; if (modal.open) modal.close(); }
+  // Cierre pedido por la persona (X, Cancelar, tocar afuera o Escape): no se pierde lo escrito sin avisar.
+  function dismissModal() {
+    if (data.busy) return;
+    if (data.modalDirty && !window.confirm("Hay datos sin guardar. ¿Cerrar y perderlos?")) return;
+    closeModal();
+  }
   function formField(label, name, value = "", type = "text", extra = "") {
     return `<div class="field ${extra}"><label for="f-${name}">${label}</label><input id="f-${name}" name="${name}" type="${type}" value="${esc(value)}"></div>`;
   }
@@ -56,6 +66,16 @@
     return `<button class="button" type="button" data-close>${cancel}</button><button class="button primary" type="submit">${save}</button>`;
   }
 
+  // Trae todas las páginas: con un tope fijo, los totales quedaban cortos sin avisar.
+  async function fetchPages(build, size = 500) {
+    const rows = new Map();
+    for (let from = 0; ; from += size) {
+      const { data: page, error } = await build().range(from, from + size - 1);
+      if (error) return { data: null, error };
+      (page || []).forEach((row) => rows.set(String(row.id), row));
+      if ((page || []).length < size) return { data: [...rows.values()], error: null };
+    }
+  }
   async function loadOrders({ trash = false, search = "" } = {}) {
     const { data: rows, error } = await fetchPages(() => ordersQuery(trash, search));
     if (error) throw error;
@@ -71,16 +91,6 @@
       const safe = word.replace(/[(),.*%_]/g, " ").trim(); if (!safe) continue;
       const idClause = /^\d+$/.test(safe) ? `id.eq.${Number(safe)},` : "";
       query = query.or(`${idClause}cliente.ilike.%${safe}%,telefono.ilike.%${safe}%,modelo.ilike.%${safe}%,falla.ilike.%${safe}%,gremio.ilike.%${safe}%`);
-  // Trae todas las páginas: con un tope fijo, los totales quedaban cortos sin avisar.
-  async function fetchPages(build, size = 500) {
-    const rows = new Map();
-    for (let from = 0; ; from += size) {
-      const { data: page, error } = await build().range(from, from + size - 1);
-      if (error) return { data: null, error };
-      (page || []).forEach((row) => rows.set(String(row.id), row));
-      if ((page || []).length < size) return { data: [...rows.values()], error: null };
-    }
-  }
     }
     return query;
   }
@@ -116,7 +126,7 @@
       if (cash.error) throw cash.error; if (stockItems.error) throw stockItems.error; if (sales.error) throw sales.error; if (claims.error) throw claims.error;
       data.orders = orders; data.orderRows = null; data.clients = clients.data || []; data.prices = prices.data || []; data.trash = trash;
       data.cash = cash.data || []; data.stockItems = stockItems.data || []; data.sales = sales.data || []; data.claims = claims.data || [];
-      setConnected("ok", "Conectado"); renderCurrent(); renderStats(); renderHomePriceSearch($("#home-price-search")?.value || ""); updateBackupStatus(); renderDashboard(); renderCash(); renderStock(); renderSales(); renderClaims(); renderReports();
+      setConnected("ok", "Conectado"); renderCurrent(); renderStats(); renderHomePriceSearch($("#home-price-search")?.value || ""); updateBackupStatus(); renderDashboard(); renderCash(); renderStock($("#stock-search").value); renderSales(); renderClaims(); renderReports();
       if ($("#order-search").value.trim()) await showOrders();
     } catch (error) {
       setConnected("bad", "Revisar configuración");
@@ -148,6 +158,11 @@
     if (data.prices.length) { renderPrices($("#price-search")?.value || ""); renderHomePriceSearch($("#home-price-search")?.value || ""); }
     renderReports(); renderDashboard();
   }
+  // Con cotización manual, Inicio convierte con la misma que Precios y lo aclara.
+  function renderRateSource() {
+    const manual = data.settings.rateSource === "manual" && Number(data.settings.manualRate) > 0;
+    $("label[for=home-blue-usd]").textContent = manual ? `USD a pesos · tu dólar: ${money(data.settings.manualRate)}` : "USD a pesos";
+  }
   function updateBlueConversion() {
     const input = $("#home-blue-usd");
     const output = $("#home-blue-ars");
@@ -155,11 +170,6 @@
     const usd = Number(String(input.value || "").replace(",", "."));
     const rate = getBlueRate();
     output.textContent = usd > 0 && rate > 0 ? formatBlue(usd * rate) : "";
-  }
-  // Con cotización manual, Inicio convierte con la misma que Precios y lo aclara.
-  function renderRateSource() {
-    const manual = data.settings.rateSource === "manual" && Number(data.settings.manualRate) > 0;
-    $("label[for=home-blue-usd]").textContent = manual ? `USD a pesos · tu dólar: ${money(data.settings.manualRate)}` : "USD a pesos";
   }
   async function loadBlueQuote() {
     const cached = localStorage.getItem("e30_blue_quote");
@@ -223,6 +233,8 @@
     const [allOrders, clients, prices, cash, stockItems, sales, claims, orderParts, orderHistory, stockMoves, settings] = await Promise.all([
       fetchAllRows("ordenes", "*,pagos(id,importe,medio,creado)"), fetchAllRows("clientes"), fetchAllRows("precios"),
       fetchAllRows("caja_movimientos"), fetchAllRows("stock_items"), fetchAllRows("ventas", "*,venta_items(*)"), fetchAllRows("reclamos_garantia"), fetchAllRows("orden_repuestos"),
+      extra("historial de órdenes", fetchAllRows("orden_historial")), extra("movimientos de stock", fetchAllRows("stock_movimientos")),
+      extra("configuración", (async () => { const { data: row, error } = await sb.from("business_settings").select("settings").maybeSingle(); if (error) throw error; return row?.settings || null; })()),
     ]);
     const backup = { app: "Gestion30", version: 3, missing, createdAt: new Date().toISOString(), data: {
       clients, orders: allOrders.filter((order) => !order.borrada), prices, trash: allOrders.filter((order) => order.borrada),
@@ -379,7 +391,7 @@
         <div class="row-main order-device"><b>${esc(order.modelo || "Equipo sin modelo")}</b><small>${esc(order.falla || "Trabajo sin descripción")}</small></div>
         <div class="order-client"><b>${esc(client)}</b><small>${esc(phone || "Sin teléfono")}</small></div>
         <div class="order-state"><span class="state-pill ${stateClass(order.estado)}">${esc(order.estado || "Pendiente")}</span><small>${esc(order.negocio || "")}</small></div>
-        <div class="money order-balance"><b>${totalLabel}</b><small>${due > 0 ? "Debe " + orderMoney(due, order) : (Number(order.total || 0) > 0 ? "Saldo cubierto" : "Sin presupuesto")}</small></div>
+        <div class="money order-balance"><b>${totalLabel}</b><small>${due > 0 ? "Debe " + orderMoney(due, order) : (Rules.isVoid(order) ? "No se cobra" : Number(order.total || 0) > 0 ? "Saldo cubierto" : "Sin presupuesto")}</small></div>
         <time class="order-date">${esc(date(order.creada))}</time>
       </article>`;
     }).join("") || `<div class="empty-state">${rows.length ? "No hay resultados con estos filtros." : "Todavía no hay órdenes para mostrar."}</div>`;
@@ -438,7 +450,7 @@
     $("#trash-list").innerHTML = data.trash.map((order) => `<article class="order-row trash-row"><b class="order-no">#${order.id}</b><div class="row-main"><b>${esc(order.cliente || order.gremio || "Cliente")}</b><small>${esc(order.modelo || "")} · Eliminada ${date(order.borrada)}</small></div><div><span class="branch-pill">${esc(order.negocio)}</span></div><button class="button" data-restore="${order.id}">Restaurar</button></article>`).join("") || `<div class="empty-state">La papelera está vacía.</div>`;
   }
   function renderCurrent() {
-    renderOrders(); renderClients($("#client-search").value); renderDashboard(); renderPrices($("#price-search").value); renderTrash(); renderCash(); renderStock(); renderSales(); renderClaims(); renderReports();
+    renderOrders(); renderClients($("#client-search").value); renderDashboard(); renderPrices($("#price-search").value); renderTrash(); renderCash(); renderStock($("#stock-search").value); renderSales(); renderClaims(); renderReports();
   }
   function setView(view) {
     data.view = view;
@@ -584,7 +596,7 @@
       ${selectField("Moneda del trabajo", "moneda", ["ARS", "USD"], order?.moneda || "ARS")}
       ${isEditing ? selectField("Estado", "estado", Rules.ORDER_STATES, order?.estado || "Recibido", "span-2") : ""}
       <div class="field span-2" id="client-picker-wrap"><label for="f-cliente_id">Cliente *</label>
-        <select id="f-cliente_id" name="cliente_id"><option value="">Elegí un cliente existente</option>${clientOptions}</select>
+        <select id="f-cliente_id" name="cliente_id"><option value="">${order && !order.cliente_id && order.cliente ? `${esc(order.cliente)} · sin ficha` : "Elegí un cliente existente"}</option>${clientOptions}</select>
         <button type="button" class="button quick-client-button" id="quick-client-toggle">＋ Alta rápida de cliente</button>
       </div>
       <div class="field span-2" id="quick-client-fields" hidden>
@@ -595,11 +607,11 @@
         <p class="quick-client-hint">El cliente se guarda automáticamente al crear la orden.</p>
         <div class="quick-client-actions"><button type="button" class="button" id="quick-client-cancel">Cancelar</button></div>
       </div>
-      <div class="field span-2" id="guild-name-wrap" hidden>${formField("Técnico / comercio *", "gremio", order?.gremio || "")}</div>
+      <div class="field span-2" id="guild-name-wrap" hidden>${formField("Técnico / comercio *", "gremio", order?.gremio || "")}${formField("Teléfono del gremio", "gremio_telefono", order?.telefono || "", "tel")}</div>
       ${selectField("¿Cómo nos conoció?", "origen", CLIENT_ORIGINS, order?.origen || CLIENT_ORIGINS[0])}
       ${formField("Modelo del equipo *", "modelo", order?.modelo || "")}
       ${formField("Total acordado ($)", "total", order?.total ?? "", "number", "span-2")}
-      <div class="field span-2"><label for="f-falla">Falla / trabajo solicitado *</label><textarea id="f-falla" name="falla" required>${esc(order?.falla || "")}</textarea><div class="fault-quick-picks" aria-label="Fall as frecuentes">${["Pantalla","Batería","No carga","Pin de carga","Cámara","Face ID","Audio","No enciende","Se reinicia","Software","Otro"].map(x=>`<button type="button" class="fault-chip" data-fault="${x}">${x}</button>`).join("")}</div></div>
+      <div class="field span-2"><label for="f-falla">Falla / trabajo solicitado *</label><textarea id="f-falla" name="falla" required>${esc(order?.falla || "")}</textarea><div class="fault-quick-picks" aria-label="Fallas frecuentes">${["Pantalla","Batería","No carga","Pin de carga","Cámara","Face ID","Audio","No enciende","Se reinicia","Software","Otro"].map(x=>`<button type="button" class="fault-chip" data-fault="${x}">${x}</button>`).join("")}</div></div>
       <div class="field span-2"><label for="f-estado_ingreso">Observaciones de recepción <span class="muted">· opcional</span></label><textarea id="f-estado_ingreso" name="estado_ingreso" placeholder="Golpes, rayas o accesorios que deja...">${esc(order?.estado_ingreso || "")}</textarea></div>
       ${!isEditing ? '<div class="field span-2 reception-photo-field"><label for="f-order-photo">Foto del equipo · opcional</label><input id="f-order-photo" name="order_photo" type="file" accept="image/*" capture="environment"><small>Se comprime antes de guardarse para ocupar poco espacio.</small></div>' : ""}
       ${!isEditing ? formField("Seña inicial ($)", "sena", "0", "number") + selectField("Medio de la seña", "sena_medio", Rules.PAYMENT_METHODS, "Efectivo") : ""}
@@ -622,6 +634,7 @@
       field.value=parts.join(", "); field.focus(); button.classList.add("selected");
     }));
     const type = $("#f-tipo");
+    const keepsLooseClient = Boolean(isEditing && !order.cliente_id && order.cliente); // orden vieja, sin ficha de cliente
     const toggleType = () => {
       const guild = (type?.value || order?.tipo || "Particular") === "Gremio";
       $("#guild-name-wrap").hidden = !guild;
@@ -631,7 +644,7 @@
       $("#quick-client-toggle").hidden = false;
       $("#f-cliente_id").disabled = false;
       $("#f-nuevo_nombre").required = false;
-      $("#f-cliente_id").required = !guild;
+      $("#f-cliente_id").required = !guild && !keepsLooseClient;
     };
     type?.addEventListener("change", toggleType);
     toggleType();
@@ -647,7 +660,7 @@
       $("#quick-client-fields").hidden = true;
       $("#quick-client-toggle").hidden = false;
       $("#f-cliente_id").disabled = false;
-      $("#f-cliente_id").required = !((type?.value || order?.tipo || "Particular") === "Gremio");
+      $("#f-cliente_id").required = !keepsLooseClient && !((type?.value || order?.tipo || "Particular") === "Gremio");
       $("#f-nuevo_nombre").required = false;
     });
   }
@@ -729,7 +742,7 @@
     window.open(`https://wa.me/?text=${encodeURIComponent(`Hola, ¿tenés esto y a cuánto?\n${items.map((x) => `- ${x.nombre}`).join("\n")}`)}`, "_blank", "noopener");
   }
   function openCostsForm(order) {
-    const body = `<p class="muted">Completá estos datos cuando tengas un rato. No hace falta cargarlos al recibir el equipo. Los importes están expresados en ${esc(order.moneda || "ARS")}.</p><div class="form-grid>
+    const body = `<p class="muted">Completá estos datos cuando tengas un rato. No hace falta cargarlos al recibir el equipo. Los importes están expresados en ${esc(order.moneda || "ARS")}.</p><div class="form-grid">
       ${formField("Costo del repuesto ($)", "costo_repuesto", order.costo_repuesto ?? 0, "number")}
       ${formField("Mano de obra ($)", "costo_mano_obra", order.costo_mano_obra ?? 0, "number")}
       ${formField("Otros gastos ($)", "costo_otros", order.costo_otros ?? 0, "number")}
@@ -765,9 +778,25 @@
     openModal("Registrar pago", `ORDEN #${orderId}`, body, actionButtons("Cancelar", "Registrar pago"));
     $("#modal-form").dataset.action = "save-payment"; $("#modal-form").dataset.id = orderId;
   }
+  // Después de un corte, busca si la orden ya quedó guardada antes de volver a mandarla.
+  async function findSavedOrder(payload) {
+    const attempt = data.attempt ||= {};
+    attempt.lastOrderId ??= Math.max(0, ...[...data.orders, ...data.trash].map((x) => Number(x.id) || 0));
+    if (!attempt.uncertain) return null;
+    let query = sb.from("ordenes").select("id,cliente,modelo,falla,total").eq("negocio", "i30").gt("id", attempt.lastOrderId).order("id", { ascending: false }).limit(50);
+    const { data: rows, error } = await query; if (error) throw error;
+    const saved = rows.find((x) => x.cliente === payload.cliente && x.modelo === payload.modelo);
+    if (!saved) return null;
+    if (saved.falla !== payload.falla || Number(saved.total) !== payload.total) throw new Error(`El intento anterior se guardó como orden #${saved.id}. Cerrá esta ventana y corregila desde Editar.`);
+    return saved.id;
+  }
+  const REPEATABLE_ACTIONS = ["save-cash", "save-stock", "stock-move", "save-sale", "add-part", "save-claim", "save-price", "save-client"];
   async function runAction(event) {
     const form = event.currentTarget; const action = form.dataset.action; if (action === "dismiss") return;
-    event.preventDefault(); if (data.busy) return; data.busy = true;
+    event.preventDefault(); if (data.busy) return;
+    $("#modal-error").hidden = true;
+    if (data.attempt?.uncertain && REPEATABLE_ACTIONS.includes(action) && !window.confirm("El intento anterior pudo haberse guardado aunque se cortó la conexión. ¿Ya revisaste que no esté y querés guardarlo de nuevo?")) return;
+    data.busy = true;
     const fd = new FormData(form); const values = Object.fromEntries(fd.entries());
     let createdSaleId = null; let partOrderId = null; let deliveredId = null;
     try {
@@ -784,23 +813,35 @@
         if (tipo === "Particular" && !client && phoneKey(values.nuevo_telefono).length >= 8) client = data.clients.find((row) => phoneKey(row.telefono) === phoneKey(values.nuevo_telefono) && fold(row.nombre) === fold(values.nuevo_nombre));
         if (tipo === "Particular" && !client && values.nuevo_nombre?.trim()) {
           const quickPayload = Rules.validateClient({ nombre: values.nuevo_nombre, telefono: values.nuevo_telefono, email: values.nuevo_email });
-          const created = await sb.from("clientes").insert(quickPayload).select("id,nombre,telefono").single();
-          if (created.error) throw created.error;
-          client = created.data;
-           data.clients.push(created.data);
+          // El id se elige acá y se reutiliza al reintentar: si el primer intento guardó, el segundo no crea otro.
+          const attempt = data.attempt ||= {}; const wanted = JSON.stringify(quickPayload);
+          if (attempt.clientData !== wanted) { attempt.clientData = wanted; attempt.clientId = crypto.randomUUID?.(); }
+          const created = await sb.from("clientes").insert(attempt.clientId ? { ...quickPayload, id: attempt.clientId } : quickPayload).select("id,nombre,telefono").single();
+          if (created.error && !(created.error.code === "23505" && attempt.clientId)) throw created.error;
+          client = created.data || { id: attempt.clientId, nombre: quickPayload.nombre, telefono: quickPayload.telefono };
+          data.clients.push(client);
         }
+        const current = action === "update-order" ? data.currentOrder : null;
+        const loose = tipo === "Particular" && !client && current && !current.cliente_id && current.cliente;
+        if (loose) client = { id: null, nombre: current.cliente, telefono: current.telefono };
         if (tipo === "Particular" && !client) throw new Error("Elegí un cliente o crealo desde esta misma pantalla.");
         if (tipo === "Gremio" && !values.gremio?.trim()) throw new Error("Ingresá el nombre del técnico o comercio.");
         
         const valid = Rules.validateOrder({ ...values, sena: action === "create-order" ? values.sena : 0 });
         const payload = { cliente_id: tipo === "Particular" ? client.id : null, cliente: tipo === "Particular" ? client.nombre : values.gremio.trim(), telefono: tipo === "Particular" ? client.telefono : values.nuevo_telefono || null, negocio: valid.negocio, moneda: valid.moneda, tipo, gremio: tipo === "Gremio" ? values.gremio.trim() : null, marca: null, modelo: valid.modelo, falla: valid.falla, estado: values.estado || "Recibido", total: valid.total, notas: values.notas || null, estado_ingreso: values.estado_ingreso?.trim() || null, imei: values.imei || null, origen: values.origen && values.origen !== CLIENT_ORIGINS[0] ? values.origen : null, garantia_dias: values.garantia_dias === "Sin garantía" ? 0 : Number(values.garantia_dias || 30), garantia_condiciones: getE30Settings().warrantyTerms || DEFAULT_WARRANTY_TERMS, trabajo_realizado: values.trabajo_realizado || null };
         if (action === "create-order") {
-          const result = await sb.rpc("e30_crear_orden", { p_orden: payload, p_sena: valid.sena, p_medio: Rules.PAYMENT_METHODS.includes(values.sena_medio) ? values.sena_medio : "Efectivo" });
+          const saved = await findSavedOrder(payload);
+          if (saved) notice("El intento anterior sí se había guardado.");
+          const result = saved ? { data: saved } : await sb.rpc("e30_crear_orden", { p_orden: payload, p_sena: valid.sena, p_medio: Rules.PAYMENT_METHODS.includes(values.sena_medio) ? values.sena_medio : "Efectivo" });
           if (result.error) throw result.error;
           data.lastCreatedOrderId = result.data;
            const receptionPhoto = $("#f-order-photo")?.files?.[0];
            if (receptionPhoto) { try { await storeOrderPhoto(data.lastCreatedOrderId, receptionPhoto); } catch (photoError) { notice("La orden se creó, pero no se pudo guardar la foto: " + (photoError.message || photoError), true); } }
         } else {
+          // Lo que este formulario no muestra no se toca.
+          delete payload.trabajo_realizado; delete payload.garantia_condiciones; delete payload.marca;
+          if (tipo === "Gremio") { payload.telefono = values.gremio_telefono?.trim() || null; delete payload.cliente_id; }
+          else if (!payload.telefono && String(client.id) === String(current?.cliente_id)) payload.telefono = current.telefono || null;
           const existing = await sb.from("ordenes").select("pagos(importe)").eq("id", form.dataset.id).single();
           if (existing.error) throw existing.error;
           const paidAmount = (existing.data.pagos || []).reduce((sum, payment) => sum + Number(payment.importe || 0), 0);
@@ -837,7 +878,7 @@
         const amount=Number(values.importe);if(!values.concepto?.trim()||!Number.isFinite(amount)||amount<=0)throw new Error("Completá concepto e importe válido.");
         const {error}=await sb.from("caja_movimientos").insert({tipo:values.tipo,categoria:values.categoria||"General",concepto:values.concepto.trim(),importe:amount,moneda:values.moneda==="USD"?"USD":"ARS",medio:values.medio,sucursal:values.sucursal});if(error)throw error;notice("Movimiento de caja registrado.");
       } else if(action==="save-stock"){
-        const payload={nombre:values.nombre.trim(),categoria:values.categoria||"Accesorios",sku:values.sku||null,cantidad:Number(values.cantidad),costo:Number(values.costo),precio:Number(values.precio),minimo:Number(values.minimo)};if(!payload.nombre||Object.values(payload).some(v=>typeof v==="number"&&(!Number.isFinite(v)||v<0)))throw new Error("Revisá nombre, cantidades y precios.");
+        const payload={nombre:values.nombre.trim(),categoria:values.categoria||"Accesorios",sku:values.sku||null,cantidad:Number(values.cantidad||0),costo:Number(values.costo),precio:Number(values.precio),minimo:Number(values.minimo)};if(!payload.nombre||Object.values(payload).some(v=>typeof v==="number"&&(!Number.isFinite(v)||v<0)))throw new Error("Revisá nombre, cantidades y precios.");
         if(form.dataset.id){delete payload.cantidad;const {error}=await sb.from("stock_items").update(payload).eq("id",form.dataset.id);if(error)throw error;}else{const {data:item,error}=await sb.from("stock_items").insert(payload).select("id,cantidad,costo").single();if(error)throw error;if(Number(item.cantidad)>0){const {error:moveError}=await sb.from("stock_movimientos").insert({item_id:item.id,tipo:"Entrada",cantidad:item.cantidad,costo_unitario:item.costo,nota:"Stock inicial"});if(moveError)throw moveError;}}notice("Artículo guardado.");
       } else if(action==="stock-move"){
         const {error}=await sb.rpc("e30_stock_movimiento",{p_item_id:Number(form.dataset.id),p_tipo:values.tipo,p_cantidad:Number(values.cantidad),p_costo:Number(values.costo||0),p_nota:values.nota||null});if(error)throw error;notice("Stock actualizado.");
@@ -847,12 +888,20 @@
       } else if (action === "save-payment") {
         const order = data.orders.find((row) => String(row.id) === String(form.dataset.id));
         if (!order) throw new Error("No se encontró la orden.");
-        const { data: payments, error: paymentReadError } = await sb.from("pagos").select("importe").eq("orden_id", order.id);
+        const { data: payments, error: paymentReadError } = await sb.from("pagos").select("id,importe,medio").eq("orden_id", order.id);
         if (paymentReadError) throw paymentReadError;
+        if (Rules.isVoid(order)) throw new Error("Una orden cancelada o no reparable no se cobra.");
+        const attempt = data.attempt ||= {};
+        const saved = attempt.uncertain && attempt.paymentIds ? Rules.findSavedPayment(payments, attempt.paymentIds, values) : null;
+        const other = attempt.uncertain && attempt.paymentIds && !saved ? (payments || []).find((x) => !attempt.paymentIds.includes(x.id)) : null;
+        if (other) throw new Error(`Ya se registró un pago de ${orderMoney(other.importe, order)} en esta orden. Cerrá y revisala antes de cobrar de nuevo.`);
+        attempt.paymentIds ||= (payments || []).map((x) => x.id);
         const currentBalance = Math.max(0, Number(order.total) - (payments || []).reduce((sum, item) => sum + Number(item.importe || 0), 0));
+        if (!saved) {
         const payment = Rules.validatePayment(values, currentBalance);
         const { error } = await sb.rpc("e30_registrar_pago", { p_orden_id: order.id, p_importe: payment.importe, p_medio: payment.medio }); if (error) throw error;
-        notice("Pago registrado.");
+        }
+        notice(saved ? "El pago ya estaba registrado: no se duplicó." : "Pago registrado.");
       }
       closeModal(); await refresh();
       if (action === "create-order") {
@@ -863,7 +912,12 @@
       if (partOrderId) await openOrder(partOrderId);
       if (deliveredId) openDeliveryMessage(deliveredId);
       if (action === "save-sale" && createdSaleId) printSaleTicket(createdSaleId);
-    } catch (error) { notice(error.message || "No se pudo guardar el cambio.", true); }
+    } catch (error) {
+      if (Rules.isUncertain(error)) {
+        (data.attempt ||= {}).uncertain = true;
+        notice(["create-order", "save-payment"].includes(action) ? "Se cortó la conexión y no sabemos si se guardó. Volvé a tocar el botón: primero revisamos para no duplicar." : "Se cortó la conexión y no sabemos si se guardó. Revisalo antes de repetir.", true);
+      } else notice(error.message || "No se pudo guardar el cambio.", true);
+    }
     finally { data.busy = false; }
   }
   async function updateOrderState(orderId, selectedState = null) {
@@ -1057,7 +1111,7 @@
     const client = order.clientes?.nombre || order.cliente || order.gremio || "";
     const phone = order.telefono || order.clientes?.telefono || "";
     const paid = (payments || []).reduce((sum, p) => sum + Number(p.importe || 0), 0);
-    const due = Math.max(0, Number(order.total || 0) - paid);
+    const due = Rules.balance({ ...order, pagos: payments || [] });
     const settings=getE30Settings(); const brand = order.negocio === "i30" ? (settings.i30Name||"i30 | iPhone Service") : (settings.e30Name||"E30 | Técnico de celulares");
     const address = (order.negocio === "i30" ? settings.i30Address : settings.e30Address) || (order.negocio === "i30" ? "Moreno" : "Las Flores");
     const branchPhone = order.negocio === "i30" ? settings.i30Phone : settings.e30Phone;
@@ -1104,7 +1158,7 @@
       ${Number(order.total || 0) > 0 ? `<div class="ticket-money">
         <div class="ticket-money-row"><span>Total</span><strong>${orderMoney(order.total, order)}</strong></div>
         ${paid > 0 ? `<div class="ticket-money-row"><span>${isDelivery ? "Pagado" : "Seña"}</span><strong>${orderMoney(paid, order)}</strong></div>` : ""}
-        <div class="ticket-money-row ticket-balance"><span>${due > 0 ? "Saldo" : "PAGADO"}</span><strong>${due > 0 ? orderMoney(due, order) : orderMoney(paid, order)}</strong></div>
+        <div class="ticket-money-row ticket-balance"><span>${due > 0 ? "Saldo" : Rules.isVoid(order) ? "Sin saldo pendiente" : "PAGADO"}</span><strong>${due > 0 ? orderMoney(due, order) : Rules.isVoid(order) ? "" : orderMoney(paid, order)}</strong></div>
       </div>` : `<div class="ticket-money"><div class="ticket-money-row ticket-balance"><span>${isDelivery ? "Sin cargo" : "A presupuestar"}</span><strong></strong></div></div>`}
       <section class="ticket-section"><span class="ticket-label">GARANTÍA Y CONDICIONES</span>
         <p class="ticket-terms">${esc(terms)}${isDelivery && warrantyEnd ? `<br><strong>Vencimiento de garantía: ${warrantyEnd}</strong>` : ""}</p>
@@ -1184,7 +1238,7 @@
 
   function renderSales(){if(!$("#sales-list"))return;const start=monthStart();const rows=data.sales.filter(x=>x.sucursal==="i30"&&new Date(x.creado)>=start);$("#sales-total").textContent=money(rows.reduce((a,x)=>a+Number(x.total),0));$("#sales-units").textContent=rows.reduce((a,x)=>a+(x.venta_items||[]).reduce((n,i)=>n+Number(i.cantidad),0),0);$("#sales-margin").textContent=money(rows.reduce((a,x)=>a+Number(x.total)-Number(x.costo_total),0));$("#sales-list").innerHTML=data.sales.filter(x=>x.sucursal==="i30").map(x=>"<article class=\"order-row sales-row\"><div class=\"row-main\"><b>Venta #"+x.id+" · "+esc(x.concepto||"Venta")+"</b><small>"+date(x.creado)+" · "+esc(x.cliente||"Consumidor final")+" · "+esc(x.medio)+"</small></div><span class=\"branch-pill\">"+esc(x.sucursal)+"</span><b class=\"money\">"+orderMoney(x.total, x)+"</b><button class=\"button button-small\" type=\"button\" data-sale-ticket=\""+x.id+"\">Imprimir ticket</button></article>").join("")||"<div class=\"empty-state\">Todavía no hay ventas.</div>";}
   function openCashForm(){const body="<div class=\"form-grid\">"+selectField("Tipo","tipo",["Egreso","Ingreso"],"Egreso")+selectField("Sucursal","sucursal",Rules.BRANCHES,"i30")+formField("Categoría","categoria","Gastos del local")+selectField("Medio","medio",Rules.PAYMENT_METHODS,"Efectivo")+selectField("Moneda","moneda",["ARS","USD"],"ARS")+formField("Importe *","importe","","number")+formField("Concepto *","concepto","","text","span-2")+"</div>";openModal("Registrar movimiento","CAJA",body,actionButtons("Cancelar","Guardar movimiento"));$("#modal-form").dataset.action="save-cash";}
-  function openStockForm(item=null){const body="<div class=\"form-grid\">"+formField("Nombre *","nombre",item?.nombre||"")+formField("Categoría","categoria",item?.categoria||"")+formField("SKU / código de barras","sku",item?.sku||"")+formField("Cantidad inicial","cantidad",item?.cantidad??0,"number")+formField("Costo unitario","costo",item?.costo??0,"number")+formField("Precio de venta","precio",item?.precio??0,"number")+formField("Avisame cuando queden","minimo",item?.minimo??1,"number")+"</div>";openModal(item?"Editar artículo":"Nuevo artículo","INVENTARIO",body,actionButtons());$("#modal-form").dataset.action="save-stock";$("#modal-form").dataset.id=item?.id||"";$("#f-categoria").setAttribute("list","stock-categories");$("#f-categoria").insertAdjacentHTML("afterend",'<datalist id="stock-categories">'+["Baterías","Módulos","Flex y pines","Tapas","Cámaras","Cargadores","Cables","Auriculares","Fundas","Accesorios"].map(x=>'<option value="'+x+'"></option>').join("")+'</datalist>');const sku=$("#f-sku");const scan=document.createElement("button");scan.type="button";scan.className="button";scan.textContent="Escanear código de barras";scan.addEventListener("click",startStockBarcodeScanner);sku.parentElement.appendChild(scan);}
+  function openStockForm(item=null){const body="<div class=\"form-grid\">"+formField("Nombre *","nombre",item?.nombre||"")+formField("Categoría","categoria",item?.categoria||"")+formField("SKU / código de barras","sku",item?.sku||"")+(item?"":formField("Cantidad inicial","cantidad",0,"number"))+formField("Costo unitario","costo",item?.costo??0,"number")+formField("Precio de venta","precio",item?.precio??0,"number")+formField("Avisame cuando queden","minimo",item?.minimo??1,"number")+"</div>"+(item?"<p class=\"muted\">Hay "+Number(item.cantidad)+" en stock. Para cambiar la cantidad usá Movimiento, así queda registrado.</p>":"");openModal(item?"Editar artículo":"Nuevo artículo","INVENTARIO",body,actionButtons());$("#modal-form").dataset.action="save-stock";$("#modal-form").dataset.id=item?.id||"";$("#f-categoria").setAttribute("list","stock-categories");$("#f-categoria").insertAdjacentHTML("afterend",'<datalist id="stock-categories">'+["Baterías","Módulos","Flex y pines","Tapas","Cámaras","Cargadores","Cables","Auriculares","Fundas","Accesorios"].map(x=>'<option value="'+x+'"></option>').join("")+'</datalist>');const sku=$("#f-sku");const scan=document.createElement("button");scan.type="button";scan.className="button";scan.textContent="Escanear código de barras";scan.addEventListener("click",startStockBarcodeScanner);sku.parentElement.appendChild(scan);}
   async function startStockBarcodeScanner(){
     let scanner=null;let closed=false;
     const wrap=document.createElement("dialog");wrap.style.cssText="position:fixed;inset:0;width:100vw;height:100dvh;max-width:none;max-height:none;margin:0;border:0;padding:20px;background:rgba(0,0,0,.96);color:white;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;z-index:2147483647";
@@ -1311,7 +1365,7 @@
     $("#login-form").addEventListener("submit", async (event) => {
       event.preventDefault(); $("#login-error").textContent = "";
       const { error } = await sb.auth.signInWithPassword({ email: $("#login-email").value.trim(), password: $("#login-password").value });
-      if (error) $("#login-error").textContent = `No se pudo iniciar sesión: ${error.message}`;
+      if (error) $("#login-error").textContent = /invalid login/i.test(error.message) ? "El email o la contraseña no son correctos." : Rules.isUncertain(error) ? "No hay conexión. Revisá internet y volvé a intentar." : `No se pudo iniciar sesión: ${error.message}`;
     });
     $("#sign-out").addEventListener("click", async () => { await sb.auth.signOut(); });
     $("#new-order").addEventListener("click", () => openOrderForm());
@@ -1345,13 +1399,17 @@
     backdrop.addEventListener("click", () => toggleSidebar(false));
     document.addEventListener("keydown", (event) => { if (event.key === "Escape") toggleSidebar(false); });
     $("#modal-form").addEventListener("submit", runAction); $("#cfg-save").addEventListener("click",saveE30Settings); $("#theme-toggle").addEventListener("click",()=>{const dark=document.body.classList.toggle("theme-dark");localStorage.setItem("e30_theme",dark?"dark":"light");$("#theme-toggle").textContent=dark?"☀ Activar modo claro":"☾ Activar modo noche";});
-    $("#modal").addEventListener("click", (event) => { if (event.target === $("#modal") || event.target.closest("[data-close]")) closeModal(); });
+    $("#modal").addEventListener("click", (event) => { if (event.target === $("#modal") || event.target.closest("[data-close]")) dismissModal(); });
+    $("#modal").addEventListener("cancel", (event) => { if (event.target !== $("#modal")) return; event.preventDefault(); dismissModal(); });
+    $("#modal").addEventListener("close", () => document.body.append($("#notice")));
+    ["input", "change"].forEach((name) => $("#modal-form").addEventListener(name, () => { data.modalDirty = true; }));
+    $("#modal-form").addEventListener("click", (event) => { if (event.target.closest("[data-fault],[data-pick-price],[data-pick-client],[data-remove-fixed]")) data.modalDirty = true; });
     document.addEventListener("click", (event) => {
       const swatch=event.target.closest("[data-theme-color]");
       if(swatch){const color=swatch.dataset.themeColor;document.documentElement.style.setProperty("--blue",color);document.querySelectorAll("[data-theme-color]").forEach(b=>{const active=b===swatch;b.classList.toggle("active",active);b.setAttribute("aria-pressed",String(active))});}
     });
     document.addEventListener("keydown", (event) => {
-      if(event.defaultPrevented||event.ctrlKey||event.metaKey||event.altKey)return;
+      if($("#modal").open||event.defaultPrevented||event.ctrlKey||event.metaKey||event.altKey)return;
       const target=event.target;if(target&&(target.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)))return;
       if(event.key==="F2"){event.preventDefault();$("#home-new-order").click();}
       else if(event.key==="F4"){event.preventDefault();const nav=document.querySelector('[data-view="precios"]');if(nav)nav.click();setTimeout(()=>$("#price-search")?.focus(),80);}
@@ -1364,8 +1422,8 @@
       if (!target) return;
       if (target.dataset.quickState) openQuickStatePicker(target.dataset.quickState);
       else if (target.dataset.morePrices) { renderPrices.limit = (renderPrices.limit || 80) + 80; renderPrices($("#price-search").value); }
-      else if (target.dataset.emptyAddPrice) openPriceForm();
-      else if (target.dataset.emptyBulkPrice) openBulkPriceImport();
+      else if ("emptyAddPrice" in target.dataset) openPriceForm();
+      else if ("emptyBulkPrice" in target.dataset) openBulkPriceImport();
       else if (target.dataset.order) openOrder(target.dataset.order);
       else if (target.dataset.client) openClient(target.dataset.client);
       else if (target.dataset.editClient) openClientForm(data.clients.find((row) => String(row.id) === target.dataset.editClient));

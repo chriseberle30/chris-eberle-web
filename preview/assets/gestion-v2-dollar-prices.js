@@ -15,10 +15,8 @@
   const money = (value) => new Intl.NumberFormat("es-AR", { style: "currency", currency: "ARS", maximumFractionDigits: 0 }).format(Number(value) || 0);
   const orderMoney = (value, orderOrCurrency) => (typeof orderOrCurrency === "string" ? orderOrCurrency : orderOrCurrency?.moneda) === "USD" ? formatUSD(value) : money(value);
   const currencySums = (rows, getter) => rows.reduce((sum, row) => { const value = Number(getter(row)) || 0; if ((row?.moneda || "ARS") === "USD") sum.usd += value; else sum.ars += value; return sum; }, { ars: 0, usd: 0 });
-  const formatCurrencySums = (sums) => `ARS ${money(sums.ars)} · USD ${formatUSD(sums.usd)}`;
   // Caja: pesos y dólares se muestran por separado, nunca sumados.
   const formatCashSums = (sums) => sums.usd ? `${money(sums.ars)} · ${formatUSD(sums.usd)}` : money(sums.ars);
-  const formatOrderSums = (rows, getter) => formatCurrencySums(currencySums(rows, getter));
   const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]);
   const date = (value) => value ? new Date(value).toLocaleString("es-AR", { dateStyle: "short", timeStyle: "short", hour12: false }) : "—";
   const stateClass = (state) => ({ "Listo":"ready", "En reparación":"repair", "Esperando repuesto":"waiting", "Pendiente":"delayed", "Recibido":"received", "Entregado":"closed", "No reparable":"unrepairable", "Cancelado":"closed" }[state] || "");
@@ -129,10 +127,8 @@
       setConnected("ok", "Conectado"); renderCurrent(); renderStats(); renderHomePriceSearch($("#home-price-search")?.value || ""); updateBackupStatus(); renderDashboard(); renderCash(); renderStock($("#stock-search").value); renderSales(); renderClaims(); renderReports();
       if ($("#order-search").value.trim()) await showOrders();
     } catch (error) {
-      setConnected("bad", "Revisar configuración");
-      const message = /clientes|schema cache|relation/i.test(error.message || "")
-        ? "El esquema de pruebas necesita la migración de Gestión v2. No se aplicó automáticamente."
-        : `No se pudieron cargar los datos: ${error.message || error}`;
+      setConnected("bad", "Sin conexión");
+      const message = `No se pudieron cargar los datos: ${error.message || error}`;
       notice(message, true);
     }
   }
@@ -311,12 +307,12 @@
       const phone = formatPhone(order.telefono || order.clientes?.telefono || "");
       const model = order.modelo || "Equipo sin modelo"; const fault = order.falla || "Trabajo sin descripción";
       const balance = Rules.balance(order);
-      const totalLabel = Number(order.total || 0) > 0 ? orderMoney(order.total, order) : "A PRESUPUESTAR";
+      const totalLabel = Number(order.total || 0) > 0 ? orderMoney(order.total, order) : "A presupuestar";
       return `<article class="order-row home-order-row" data-order="${order.id}">
         <span class="home-order-number">#${order.id}</span>
         <div class="row-main home-order-copy"><b class="home-device-model">${esc(model)}</b><span class="home-device-fault">${esc(fault)}</span></div>
         <div class="home-order-client"><b>${esc(client)}</b><small>${esc(phone || "Sin teléfono")}</small></div>
-        <div class="home-order-meta"><button type="button" class="state-pill state-pill-action ${stateClass(order.estado)}" data-quick-state="${order.id}" aria-label="Cambiar estado de la orden ${order.id}">${esc(order.estado || "Pendiente")} <span aria-hidden="true">▾</span></button><span class="branch-pill">${esc(order.negocio || "")}</span></div>
+        <div class="home-order-meta"><button type="button" class="state-pill state-pill-action ${stateClass(order.estado)}" data-quick-state="${order.id}" aria-label="Cambiar estado de la orden ${order.id}">${esc(order.estado || "Pendiente")} <span aria-hidden="true">▾</span></button></div>
         <div class="home-order-balance"><b>${balance > 0 ? orderMoney(balance, order) : totalLabel}</b><small>${balance > 0 ? "Saldo pendiente" : (Number(order.total || 0) > 0 ? "Total" : "Sin presupuesto")}</small></div>
         <time class="home-order-date">${esc(date(order.creada))}</time>
       </article>`;
@@ -380,17 +376,17 @@
     const state = $("#state-filter")?.value || "";
     const filtered = rows.filter((order) => (!branch || order.negocio === branch) && (!state || order.estado === state));
     $("#order-count").textContent = `${filtered.length} ${filtered.length === 1 ? "orden" : "órdenes"}`;
-    const tableHeader = target === "#orders-list" ? "<div class=\"order-table-head\"><span>Orden</span><span>Equipo / falla</span><span>Cliente</span><span>Estado / sucursal</span><span>Saldo</span><span>Fecha</span></div>" : "";
+    const tableHeader = target === "#orders-list" ? "<div class=\"order-table-head\"><span>Orden</span><span>Equipo / falla</span><span>Cliente</span><span>Estado</span><span>Total y saldo</span><span>Fecha</span></div>" : "";
     $(target).innerHTML = tableHeader + filtered.map((order) => {
       const client = order.clientes?.nombre || order.cliente || order.gremio || "Cliente sin nombre";
       const phone = formatPhone(order.telefono || order.clientes?.telefono || "");
       const due = Rules.balance(order);
-      const totalLabel = Number(order.total || 0) > 0 ? orderMoney(order.total, order) : "A PRESUPUESTAR";
+      const totalLabel = Number(order.total || 0) > 0 ? orderMoney(order.total, order) : "A presupuestar";
       return `<article class="order-row order-table-row" data-order="${order.id}">
         <b class="order-no">#${order.id}</b>
         <div class="row-main order-device"><b>${esc(order.modelo || "Equipo sin modelo")}</b><small>${esc(order.falla || "Trabajo sin descripción")}</small></div>
         <div class="order-client"><b>${esc(client)}</b><small>${esc(phone || "Sin teléfono")}</small></div>
-        <div class="order-state"><span class="state-pill ${stateClass(order.estado)}">${esc(order.estado || "Pendiente")}</span><small>${esc(order.negocio || "")}</small></div>
+        <div class="order-state"><span class="state-pill ${stateClass(order.estado)}">${esc(order.estado || "Pendiente")}</span></div>
         <div class="money order-balance"><b>${totalLabel}</b><small>${due > 0 ? "Debe " + orderMoney(due, order) : (Rules.isVoid(order) ? "No se cobra" : Number(order.total || 0) > 0 ? "Saldo cubierto" : "Sin presupuesto")}</small></div>
         <time class="order-date">${esc(date(order.creada))}</time>
       </article>`;
@@ -456,9 +452,9 @@
     data.view = view;
     $$(".view").forEach((section) => { section.hidden = section.id !== `view-${view}`; });
     $$('[data-view]').forEach((button) => button.classList.toggle("active", button.dataset.view === view));
-    const titles = { inicio: "Inicio", presupuestos: "Presupuestos", ordenes: "Órdenes de reparación", clientes: "Clientes", precios: "Precios de reparación", caja: "Caja y movimientos", stock: "Inventario y accesorios", ventas: "Ventas", garantias: "Garantías y reclamos", reportes: "Reportes del negocio", costos: "Costos pendientes", papelera: "Papelera de órdenes" };
+    const titles = { inicio: "Inicio", presupuestos: "Presupuestos", ordenes: "Órdenes de reparación", clientes: "Clientes", precios: "Precios de reparación", caja: "Caja y movimientos", stock: "Inventario y accesorios", ventas: "Ventas", garantias: "Garantías y reclamos", reportes: "Reportes del negocio", costos: "Costos pendientes", papelera: "Papelera de órdenes", configuracion: "Configuración" };
     $("#new-order").hidden = view === "inicio" || view === "ordenes";
-        $("#page-title").textContent = titles[view]; $(".sidebar").classList.remove("open"); $("#sidebar-backdrop").classList.remove("visible"); $("#menu-toggle").setAttribute("aria-expanded","false"); $("#menu-toggle").setAttribute("aria-label","Abrir menú"); $("#menu-toggle").textContent="☰";
+        $("#page-title").textContent = titles[view] || "Gestion30"; window.scrollTo(0, 0); $(".sidebar").classList.remove("open"); $("#sidebar-backdrop").classList.remove("visible"); $("#menu-toggle").setAttribute("aria-expanded","false"); $("#menu-toggle").setAttribute("aria-label","Abrir menú"); $("#menu-toggle").textContent="☰";
     if (view === "inicio") renderDashboard();
     if (view === "ordenes") showOrders().catch((error) => notice(error.message, true));
     if (["caja","stock","ventas","garantias","reportes","costos"].includes(view)) refresh().catch((error) => notice(error.message,true));
@@ -469,13 +465,20 @@
     $("#modal-form").dataset.action = "save-client"; $("#modal-form").dataset.id = client?.id || "";
   }
   function getE30Settings(){try{return JSON.parse(localStorage.getItem("gestion30_settings")||localStorage.getItem("e30_settings")||"{}")}catch(e){return {}}}
-  function applySettingsToForm(){const s=data.settings;for(const [id,key] of [["cfg-i30-name","i30Name"],["cfg-i30-address","i30Address"],["cfg-i30-phone","i30Phone"],["cfg-i30-social","i30Social"],["cfg-i30-review","i30Review"],["cfg-warranty-days","warrantyDays"],["cfg-warranty-terms","warrantyTerms"],["cfg-currency-mode","currencyMode"],["cfg-rate-source","rateSource"],["cfg-manual-rate","manualRate"],["cfg-theme","theme"]])if(s[key]!=null)$("#"+id).value=s[key];$("#cfg-rate-source").value=s.rateSource||"blue";$("#cfg-currency-mode").value=s.currencyMode||"USD";$("#cfg-theme").value=s.theme||"light";const brandColor=s.primaryColor||"#7654c8";document.documentElement.style.setProperty("--blue",brandColor);document.querySelectorAll("[data-theme-color]").forEach(b=>{const active=b.dataset.themeColor===brandColor;b.classList.toggle("active",active);b.setAttribute("aria-pressed",String(active))});$("#cfg-manual-rate-wrap").hidden=$("#cfg-rate-source").value!=="manual";data.settingsForm=readSettingsForm();renderRateSource();}
-  function applyTheme(){const dark=data.settings.theme==="dark";document.body.classList.toggle("theme-dark",dark);$("#theme-toggle").textContent=dark?"☀ Activar modo claro":"☾ Activar modo noche";}
+  function applySettingsToForm(){const s=data.settings;for(const [id,key] of [["cfg-i30-name","i30Name"],["cfg-i30-address","i30Address"],["cfg-i30-phone","i30Phone"],["cfg-i30-social","i30Social"],["cfg-i30-review","i30Review"],["cfg-warranty-days","warrantyDays"],["cfg-warranty-terms","warrantyTerms"],["cfg-currency-mode","currencyMode"],["cfg-rate-source","rateSource"],["cfg-manual-rate","manualRate"],["cfg-theme","theme"]])if(s[key]!=null)$("#"+id).value=s[key];$("#cfg-rate-source").value=s.rateSource||"blue";$("#cfg-currency-mode").value=s.currencyMode||"USD";$("#cfg-theme").value=s.theme||"light";$("#cfg-manual-rate-wrap").hidden=$("#cfg-rate-source").value!=="manual";data.settingsForm=readSettingsForm();renderRateSource();}
+  function applyTheme(){const dark=data.settings.theme==="dark";document.body.classList.toggle("theme-dark",dark);$("#theme-toggle").textContent=dark?"Activar modo claro":"Activar modo noche";}
+  // El modo noche se guarda al tocarlo, sin arrastrar otros cambios del formulario que no se hayan guardado.
+  async function toggleTheme() {
+    const theme = data.settings.theme === "dark" ? "light" : "dark";
+    data.settings = { ...data.settings, theme }; localStorage.setItem("gestion30_settings", JSON.stringify(data.settings));
+    $("#cfg-theme").value = theme; data.settingsForm = { ...data.settingsForm, theme }; applyTheme();
+    try { await storeSettings((saved) => ({ ...saved, theme })); } catch (error) { notice("El modo cambió en este equipo, pero no se pudo guardar en la nube.", true); }
+  }
   async function loadCloudSettings(){const {data:sessionData}=await sb.auth.getSession();const user=sessionData?.session?.user;if(!user)return;const {data:row,error}=await sb.from("business_settings").select("settings").eq("owner_id",user.id).maybeSingle();if(error){notice("No se pudieron sincronizar preferencias: "+error.message,true);return;}if(row?.settings){data.settings=row.settings;}else{data.settings={...getE30Settings(),currencyMode:"USD",rateSource:"blue",theme:"light"};const {error:seedError}=await sb.from("business_settings").upsert({owner_id:user.id,settings:data.settings,updated_at:new Date().toISOString()},{onConflict:"owner_id"});if(seedError){notice("No se pudieron migrar las preferencias de este dispositivo: "+seedError.message,true);return;}}localStorage.setItem("gestion30_settings",JSON.stringify(data.settings));applySettingsToForm();applyTheme();renderPrices($("#price-search")?.value||"");renderHomePriceSearch($("#home-price-search")?.value||"");}
   function readSettingsForm() {
     return { i30Review: $("#cfg-i30-review").value.trim(), i30Name: $("#cfg-i30-name").value, i30Address: $("#cfg-i30-address").value, i30Phone: $("#cfg-i30-phone").value, i30Social: $("#cfg-i30-social").value,
       warrantyDays: Number($("#cfg-warranty-days").value || 30), warrantyTerms: $("#cfg-warranty-terms").value, currencyMode: $("#cfg-currency-mode").value, rateSource: $("#cfg-rate-source").value,
-      manualRate: Number($("#cfg-manual-rate").value || 0), theme: $("#cfg-theme").value, primaryColor: document.documentElement.style.getPropertyValue("--blue").trim() || "#7654c8" };
+      manualRate: Number($("#cfg-manual-rate").value || 0), theme: $("#cfg-theme").value };
   }
   // Lee lo último de la nube, le aplica el cambio y guarda: así no pisa lo que se tocó en otro dispositivo.
   async function storeSettings(change) {
@@ -592,7 +595,7 @@
     const clientOptions = data.clients.map((client) => `<option value="${esc(client.id)}" ${String(client.id) === String(order?.cliente_id) ? "selected" : ""}>${esc(client.nombre)}${client.telefono ? ` · ${esc(client.telefono)}` : ""}</option>`).join("");
     const body = `<div class="form-grid order-form-grid">
       ${!isEditing ? selectField("Tipo de trabajo", "tipo", ["Particular", "Gremio"], "Particular") : ""}
-      ${selectField("Sucursal", "negocio", Rules.BRANCHES, order?.negocio || "i30")}
+      <input type="hidden" name="negocio" value="i30">
       ${selectField("Moneda del trabajo", "moneda", ["ARS", "USD"], order?.moneda || "ARS")}
       ${isEditing ? selectField("Estado", "estado", Rules.ORDER_STATES, order?.estado || "Recibido", "span-2") : ""}
       <div class="field span-2" id="client-picker-wrap"><label for="f-cliente_id">Cliente *</label>
@@ -694,7 +697,7 @@
     const due = Rules.balance({ ...order, pagos: payments || [] });
     let photoUrl = ""; if (order.foto_path) { const signed = await sb.storage.from("ordenes-fotos").createSignedUrl(order.foto_path, 300); photoUrl = signed.data?.signedUrl || ""; }
     const stateOptions = Rules.ORDER_STATES.map((state) => `<option value="${esc(state)}" ${state === order.estado ? "selected" : ""}>${esc(state)}</option>`).join("");
-    const body = `<div class="detail-grid"><div class="detail-item"><small>Cliente</small><b>${esc(order.clientes?.nombre || order.cliente || order.gremio || "Sin nombre")}</b></div><div class="detail-item"><small>Equipo · sucursal</small><b>${esc(order.modelo)} · ${esc(order.negocio)}</b></div><div class="detail-item"><small>Estado</small><b>${esc(order.estado)}</b></div><div class="detail-item"><small>Total · saldo · ${esc(order.moneda || "ARS")}</small><b>${orderMoney(order.total, order)} · ${orderMoney(due, order)}</b></div><div class="detail-item"><small>Falla / trabajo</small><b>${esc(order.falla || "—")}</b></div><div class="detail-item"><small>Teléfono</small><b>${esc(order.telefono || order.clientes?.telefono || "—")}</b></div><div class="detail-item"><small>IMEI / serie</small><b>${esc(order.imei || "—")}</b></div><div class="detail-item"><small>Creada</small><b>${date(order.creada)}</b></div></div><div class="quick-actions">${due > 0 ? `<button class="button primary" data-payment="${order.id}" data-balance="${due}">＋ Registrar pago / seña</button>` : ""}<button class="button whatsapp-action" data-whatsapp-order="${order.id}">WhatsApp</button>${order.estado === "Entregado" ? `<button class="button" type="button" data-delivery-message="${order.id}">Mensaje de entrega</button>` : ""}<button class="button" data-edit-order="${order.id}">Editar orden</button><button class="button" type="button" data-add-part="${order.id}">＋ Repuesto</button><button class="button" data-costs="${order.id}">Otros costos</button><button class="button" data-add-photo="${order.id}">${order.foto_path ? "Cambiar foto" : "Agregar foto opcional"}</button><button class="button" data-ticket="${order.id}" data-ticket-type="recepcion">Imprimir recepción</button><button class="button" data-ticket="${order.id}" data-ticket-type="entrega">Imprimir entrega</button>${order.borrada ? `<button class="button" data-restore="${order.id}">Restaurar</button>` : `<button class="button danger" data-trash="${order.id}">Enviar a papelera</button>`}</div><div class="field state-editor"><label for="detail-state">Cambiar estado</label><select id="detail-state">${stateOptions}</select><button class="button primary" type="button" data-update-state="${order.id}">Guardar estado</button></div>${photoUrl ? `<div class="order-photo-preview"><img src="${esc(photoUrl)}" alt="Foto del equipo recibido"><small>Foto privada de la orden</small></div>` : ""}<h3 class="section-title">Repuestos usados</h3>${(parts || []).map((part) => `<div class="payment-row"><span>${esc(part.descripcion)}${Number(part.cantidad) > 1 ? ` × ${Number(part.cantidad)}` : ""} · ${part.item_id ? "del stock" : "comprado"}</span><span class="part-cost"><b>${money(Number(part.costo_unitario) * Number(part.cantidad))}</b><button class="icon-button" type="button" data-remove-part="${part.id}" aria-label="Quitar ${esc(part.descripcion)}">×</button></span></div>`).join("") || `<p class="muted">Todavía no cargaste repuestos.</p>`}<h3 class="section-title">Pagos registrados</h3>${(payments || []).map((payment) => `<div class="payment-row"><span>${date(payment.creado)} · ${esc(payment.medio || "Efectivo")}</span><b>${orderMoney(payment.importe, order)}</b></div>`).join("") || `<p class="muted">Todavía no hay pagos registrados.</p>`}<h3 class="section-title">Historial de la reparación</h3>${(history || []).map((entry) => `<div class="history-item"><b>${esc(entry.evento)}</b>${entry.detalle ? ` · ${esc(entry.detalle)}` : ""}<small>${date(entry.creado)}</small></div>`).join("") || `<p class="muted">Sin eventos de historial.</p>`}`;
+    const body = `<div class="detail-grid"><div class="detail-item"><small>Cliente</small><b>${esc(order.clientes?.nombre || order.cliente || order.gremio || "Sin nombre")}</b></div><div class="detail-item"><small>Equipo</small><b>${esc(order.modelo)}</b></div><div class="detail-item"><small>Estado</small><b>${esc(order.estado)}</b></div><div class="detail-item"><small>Total · saldo · ${esc(order.moneda || "ARS")}</small><b>${orderMoney(order.total, order)} · ${orderMoney(due, order)}</b></div><div class="detail-item"><small>Falla / trabajo</small><b>${esc(order.falla || "—")}</b></div><div class="detail-item"><small>Teléfono</small><b>${esc(order.telefono || order.clientes?.telefono || "—")}</b></div><div class="detail-item"><small>IMEI / serie</small><b>${esc(order.imei || "—")}</b></div><div class="detail-item"><small>Creada</small><b>${date(order.creada)}</b></div></div><div class="quick-actions">${due > 0 ? `<button class="button primary" data-payment="${order.id}" data-balance="${due}">＋ Registrar pago / seña</button>` : ""}<button class="button whatsapp-action" data-whatsapp-order="${order.id}">WhatsApp</button>${order.estado === "Entregado" ? `<button class="button" type="button" data-delivery-message="${order.id}">Mensaje de entrega</button>` : ""}<button class="button" data-edit-order="${order.id}">Editar orden</button><button class="button" type="button" data-add-part="${order.id}">＋ Repuesto</button><button class="button" data-costs="${order.id}">Otros costos</button><button class="button" data-add-photo="${order.id}">${order.foto_path ? "Cambiar foto" : "Agregar foto opcional"}</button><button class="button" data-ticket="${order.id}" data-ticket-type="recepcion">Imprimir recepción</button><button class="button" data-ticket="${order.id}" data-ticket-type="entrega">Imprimir entrega</button>${order.borrada ? `<button class="button" data-restore="${order.id}">Restaurar</button>` : `<button class="button danger" data-trash="${order.id}">Enviar a papelera</button>`}</div><div class="field state-editor"><label for="detail-state">Cambiar estado</label><select id="detail-state">${stateOptions}</select><button class="button primary" type="button" data-update-state="${order.id}">Guardar estado</button></div>${photoUrl ? `<div class="order-photo-preview"><img src="${esc(photoUrl)}" alt="Foto del equipo recibido"><small>Foto privada de la orden</small></div>` : ""}<h3 class="section-title">Repuestos usados</h3>${(parts || []).map((part) => `<div class="payment-row"><span>${esc(part.descripcion)}${Number(part.cantidad) > 1 ? ` × ${Number(part.cantidad)}` : ""} · ${part.item_id ? "del stock" : "comprado"}</span><span class="part-cost"><b>${money(Number(part.costo_unitario) * Number(part.cantidad))}</b><button class="icon-button" type="button" data-remove-part="${part.id}" aria-label="Quitar ${esc(part.descripcion)}">×</button></span></div>`).join("") || `<p class="muted">Todavía no cargaste repuestos.</p>`}<h3 class="section-title">Pagos registrados</h3>${(payments || []).map((payment) => `<div class="payment-row"><span>${date(payment.creado)} · ${esc(payment.medio || "Efectivo")}</span><b>${orderMoney(payment.importe, order)}</b></div>`).join("") || `<p class="muted">Todavía no hay pagos registrados.</p>`}<h3 class="section-title">Historial de la reparación</h3>${(history || []).map((entry) => `<div class="history-item"><b>${esc(entry.evento)}</b>${entry.detalle ? ` · ${esc(entry.detalle)}` : ""}<small>${date(entry.creado)}</small></div>`).join("") || `<p class="muted">Sin eventos de historial.</p>`}`;
     openModal(`Orden #${order.id}`, "DETALLE DE REPARACIÓN", body, `<button class="button" type="button" data-close>Cerrar</button>`);
     $("#modal-form").dataset.action = "dismiss";
   }
@@ -703,7 +706,7 @@
     const { data: linked, error } = await sb.from("ordenes").select("id,cliente_id,cliente,modelo,estado,total,negocio,creada,borrada").eq("cliente_id", client.id).eq("negocio", "i30").order("creada", { ascending: false }).limit(1000);
     if (error) return notice(`No se pudo cargar el historial del cliente: ${error.message}`, true);
     const orders = linked || [];
-    const body = `<div class="detail-grid"><div class="detail-item"><small>Teléfono</small><b>${esc(client.telefono || "—")}</b></div><div class="detail-item"><small>Email</small><b>${esc(client.email || "—")}</b></div></div><p>${esc(client.notas || "Sin notas")}</p><h3 class="section-title">Historial de reparaciones · ${orders.length}</h3>${orders.map((order) => `<div class="history-item" data-open-order="${order.id}"><b>#${order.id} · ${esc(order.modelo || "Equipo")}</b> · ${esc(order.borrada ? "En papelera" : order.estado)} · ${orderMoney(order.total, order)}<small>${date(order.creada)} · ${esc(order.negocio)}</small></div>`).join("") || `<p class="muted">Este cliente todavía no tiene órdenes asociadas.</p>`}<div class="quick-actions"><button class="button" data-edit-client="${esc(client.id)}">Editar cliente</button><button class="button primary" data-client-new-order="${esc(client.id)}">＋ Crear orden</button></div>`;
+    const body = `<div class="detail-grid"><div class="detail-item"><small>Teléfono</small><b>${esc(client.telefono || "—")}</b></div><div class="detail-item"><small>Email</small><b>${esc(client.email || "—")}</b></div></div><p>${esc(client.notas || "Sin notas")}</p><h3 class="section-title">Historial de reparaciones · ${orders.length}</h3>${orders.map((order) => `<div class="history-item" data-open-order="${order.id}"><b>#${order.id} · ${esc(order.modelo || "Equipo")}</b> · ${esc(order.borrada ? "En papelera" : order.estado)} · ${orderMoney(order.total, order)}<small>${date(order.creada)}</small></div>`).join("") || `<p class="muted">Este cliente todavía no tiene órdenes asociadas.</p>`}<div class="quick-actions"><button class="button" data-edit-client="${esc(client.id)}">Editar cliente</button><button class="button primary" data-client-new-order="${esc(client.id)}">＋ Crear orden</button></div>`;
     openModal(client.nombre, "CLIENTE E HISTORIAL", body, `<button class="button" type="button" data-close>Cerrar</button>`);
   }
   function openPartForm(order) {
@@ -1398,16 +1401,12 @@
     // El acceso «Más» ya no forma parte de la barra móvil.
     backdrop.addEventListener("click", () => toggleSidebar(false));
     document.addEventListener("keydown", (event) => { if (event.key === "Escape") toggleSidebar(false); });
-    $("#modal-form").addEventListener("submit", runAction); $("#cfg-save").addEventListener("click",saveE30Settings); $("#theme-toggle").addEventListener("click",()=>{const dark=document.body.classList.toggle("theme-dark");localStorage.setItem("e30_theme",dark?"dark":"light");$("#theme-toggle").textContent=dark?"☀ Activar modo claro":"☾ Activar modo noche";});
+    $("#modal-form").addEventListener("submit", runAction); $("#cfg-save").addEventListener("click",saveE30Settings); $("#theme-toggle").addEventListener("click",toggleTheme); $("#cfg-theme").addEventListener("change",()=>{document.body.classList.toggle("theme-dark",$("#cfg-theme").value==="dark");});
     $("#modal").addEventListener("click", (event) => { if (event.target === $("#modal") || event.target.closest("[data-close]")) dismissModal(); });
     $("#modal").addEventListener("cancel", (event) => { if (event.target !== $("#modal")) return; event.preventDefault(); dismissModal(); });
     $("#modal").addEventListener("close", () => document.body.append($("#notice")));
     ["input", "change"].forEach((name) => $("#modal-form").addEventListener(name, () => { data.modalDirty = true; }));
     $("#modal-form").addEventListener("click", (event) => { if (event.target.closest("[data-fault],[data-pick-price],[data-pick-client],[data-remove-fixed]")) data.modalDirty = true; });
-    document.addEventListener("click", (event) => {
-      const swatch=event.target.closest("[data-theme-color]");
-      if(swatch){const color=swatch.dataset.themeColor;document.documentElement.style.setProperty("--blue",color);document.querySelectorAll("[data-theme-color]").forEach(b=>{const active=b===swatch;b.classList.toggle("active",active);b.setAttribute("aria-pressed",String(active))});}
-    });
     document.addEventListener("keydown", (event) => {
       if($("#modal").open||event.defaultPrevented||event.ctrlKey||event.metaKey||event.altKey)return;
       const target=event.target;if(target&&(target.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)))return;
@@ -1469,7 +1468,7 @@
   }
   function initialize() {
     $("#state-filter").insertAdjacentHTML("beforeend", Rules.ORDER_STATES.map((state) => `<option>${esc(state)}</option>`).join(""));
-    bindEvents(); if(localStorage.getItem("e30_theme")==="dark"){document.body.classList.add("theme-dark");$("#theme-toggle").textContent="☀ Activar modo claro";}
+    bindEvents(); 
     data.settings=getE30Settings();applySettingsToForm();applyTheme();$("#cfg-rate-source").addEventListener("change",()=>{$("#cfg-manual-rate-wrap").hidden=$("#cfg-rate-source").value!=="manual";});
     sb.auth.onAuthStateChange((event, session) => {
       if (event === "INITIAL_SESSION") return; // getSession() below owns the first load; avoid duplicate initial refresh.

@@ -1,4 +1,4 @@
--- NO APLICADA. Se aplica recién con el OK del dueño.
+-- APLICADA en producción el 2027-01-01, con OK del dueño.
 --
 -- Para qué sirve: recuperar desde un respaldo lo que ya no está en Gestion30.
 -- Qué agrega: una función. No crea tablas ni columnas y, al aplicarla, no cambia ningún dato.

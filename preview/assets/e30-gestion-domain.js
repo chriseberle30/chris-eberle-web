@@ -150,6 +150,11 @@
     const beforeEnd = current ? new Date(Math.min(start, day(before, elapsed))) : start;
     return { start, end, current, before: { start: before, end: beforeEnd } };
   }
+  // El mes en curso ya resta los gastos de todo el mes: hasta cubrirlos no es una pérdida, es lo que falta.
+  function profitResult(net, monthInProgress) {
+    if (!monthInProgress || !Number.isFinite(net)) return { label: "Queda de ganancia", value: net, tone: net < 0 ? "bad" : "" };
+    return net < 0 ? { label: "Te falta para cubrir el mes", value: -net, tone: "" } : { label: "Ya te quedan", value: net, tone: "good" };
+  }
   function groupProfit(orders, by, rate) {
     const name = { trabajo: (x) => { const types = jobTypes(x.falla); return types.length > 1 ? "Varios trabajos" : JOB_TYPES.find((t) => t.key === types[0])?.label || "Otros"; }, modelo: (x) => clean(x.modelo) || "Sin modelo", tipo: (x) => x.tipo === "Gremio" ? "Gremio" : "Particular", gremio: (x) => clean(x.gremio) || "Sin nombre" }[by];
     const groups = new Map();
@@ -226,6 +231,6 @@
     return Math.abs(usd - due) <= 0.0101 ? due : usd;
   }
   function searchText(row) { return [row.id, row.nombre, row.cliente, row.telefono, row.modelo, row.falla, row.gremio].filter(Boolean).join(" ").toLocaleLowerCase("es-AR"); }
-  return { BRANCHES, ORDER_STATES, PAYMENT_METHODS, validateClient, validateOrder, validatePayment, paid, balance, isVoid, mergeSettings, isUncertain, findSavedPayment, MESSAGE_VARIABLES, DEFAULT_MESSAGES, unknownVariables, fillMessage, JOB_TYPES, jobTypes, warrantyFor, sumMoney, toPesos, orderProfit, isPartPurchase, fixedCostOf, fixedCostsBetween, financeReport, periodRange, groupProfit, debtors, deliveredAt, searchAll, warrantyEnd, customerSummary, guildAccounts, splitPayment, pesosToUsd, searchText, normalizedPhone };
+  return { BRANCHES, ORDER_STATES, PAYMENT_METHODS, validateClient, validateOrder, validatePayment, paid, balance, isVoid, mergeSettings, isUncertain, findSavedPayment, MESSAGE_VARIABLES, DEFAULT_MESSAGES, unknownVariables, fillMessage, JOB_TYPES, jobTypes, warrantyFor, sumMoney, toPesos, orderProfit, isPartPurchase, fixedCostOf, fixedCostsBetween, financeReport, periodRange, profitResult, groupProfit, debtors, deliveredAt, searchAll, warrantyEnd, customerSummary, guildAccounts, splitPayment, pesosToUsd, searchText, normalizedPhone };
 });
 

@@ -120,6 +120,14 @@ test("pesos recibidos por una orden en dólares", () => {
   assert.throws(() => Rules.pesosToUsd(0, 1500, 100), /pesos/); assert.throws(() => Rules.pesosToUsd(1000, 0, 100), /cotización/);
 });
 
+test("el mes en curso muestra lo que falta; el terminado, la ganancia o pérdida final", () => {
+  assert.deepEqual(Rules.profitResult(-550000, true), { label: "Te falta para cubrir el mes", value: 550000, tone: "" });
+  assert.deepEqual(Rules.profitResult(8000, true), { label: "Ya te quedan", value: 8000, tone: "good" });
+  assert.deepEqual(Rules.profitResult(-550000, false), { label: "Queda de ganancia", value: -550000, tone: "bad" });
+  assert.deepEqual(Rules.profitResult(8000, false), { label: "Queda de ganancia", value: 8000, tone: "" });
+  assert.ok(Number.isNaN(Rules.profitResult(NaN, true).value));
+});
+
 test("i30 es la única sucursal operativa", () => {
   assert.deepEqual(Rules.BRANCHES, ["i30"]);
   assert.throws(() => Rules.validateOrder({ negocio: "E30", modelo: "iPhone", falla: "Prueba", total: 10 }));

@@ -1509,7 +1509,7 @@
     if (!ready) return;
     drills = {};
     const f = reportFor(range);
-    renderAccounts(f, range, oldest); renderMonthGoal(f, range.current); renderUncosted(f); renderDebts(); renderBuckets(f, range); renderGroups(f);
+    renderAccounts(f, range, oldest); renderMonthGoal(f, range.current, range.current && period.mode === "mes"); renderUncosted(f); renderDebts(); renderBuckets(f, range); renderGroups(f);
     const arrived = data.orders.filter((x) => x.negocio === "i30" && new Date(x.creada) >= range.start && new Date(x.creada) < range.end);
     renderOrigins(arrived.filter((x) => !Rules.isVoid(x)));
     const rate = getBlueRate(); $("#report-note").textContent = `Los trabajos se cuentan por fecha de entrega. ${rate ? `Los dólares se pasan a pesos a ${money(rate)}, la cotización actual.` : "Falta la cotización del dólar: lo que esté en dólares no se puede pasar a pesos."}`;
@@ -1529,9 +1529,9 @@
     drills.sales = { title: "Accesorios vendidos", note: "Precio de venta menos costo.", rows: f.sales, amount: profitOf };
     drills.fixed = { title: "Gastos fijos", note: `Se cuentan ${money(f.profit.fixed)} según lo cargado en Gastos fijos y los días del período. Estos pagos de Caja no se restan otra vez:`, rows: f.fixedPaid, amount: cashMoney, empty: "Todavía no hay pagos de gastos fijos en Caja en este período." };
     drills.others = { title: "Otros gastos", note: "Salidas de Caja que no son repuestos ni gastos fijos. Si alguna es un gasto fijo, registrala con el mismo nombre para no restarla dos veces.", rows: f.otherCosts, amount: cashMoney };
-    const p = f.profit, c = f.cash;
+    const p = f.profit, c = f.cash, result = Rules.profitResult(p.net, range.current && period.mode === "mes");
     $("#report-cash").innerHTML = `<h2>Plata en caja</h2><p class="muted">Lo que entró y salió de verdad.</p>${line("Cobrado", c.collected, "collected")}${line("Repuestos comprados", c.parts, "parts", "− ")}${line("Gastos del negocio", c.expenses, "expenses", "− ")}<div class="account-total"><span>Queda en caja</span><strong class="${c.left < 0 ? "goal-missing" : ""}">${pesos(c.left)}</strong></div>${compare(c.collected, before.cash.collected, before.income.length).replace("más que", "más cobrados que").replace("menos que", "menos cobrados que")}`;
-    $("#report-profit").innerHTML = `<h2>Ganancia${f.uncosted.length ? " parcial" : ""}</h2><p class="muted">Lo que dejaron los trabajos entregados.</p>${line(`${f.costed.length === 1 ? "1 trabajo entregado" : `${f.costed.length} trabajos entregados`}`, p.jobsTotal, "jobs")}${line("Repuestos y costos", p.jobsCost, "costs", "− ")}${f.sales.length ? line("Accesorios", p.salesTotal - p.salesCost, "sales", "+ ") : ""}<div class="account-line account-subtotal"><span>Ganancia por trabajo</span>${drillButton("gross", pesos(p.gross))}</div>${line("Gastos fijos", p.fixed, "fixed", "− ")}${line("Otros gastos", p.others, "others", "− ")}<div class="account-total"><span>Queda de ganancia</span><strong class="${p.net < 0 ? "goal-missing" : ""}">${pesos(p.net)}</strong></div>${compare(p.gross, before.profit.gross, before.costed.length).replace("más que", "más por trabajo que").replace("menos que", "menos por trabajo que")}`;
+    $("#report-profit").innerHTML = `<h2>Ganancia${f.uncosted.length ? " parcial" : ""}</h2><p class="muted">Lo que dejaron los trabajos entregados.</p>${line(`${f.costed.length === 1 ? "1 trabajo entregado" : `${f.costed.length} trabajos entregados`}`, p.jobsTotal, "jobs")}${line("Repuestos y costos", p.jobsCost, "costs", "− ")}${f.sales.length ? line("Accesorios", p.salesTotal - p.salesCost, "sales", "+ ") : ""}<div class="account-line account-subtotal"><span>Ganancia por trabajo</span>${drillButton("gross", pesos(p.gross))}</div>${line("Gastos fijos", p.fixed, "fixed", "− ")}${line("Otros gastos", p.others, "others", "− ")}<div class="account-total"><span>${result.label}</span><strong class="${{ bad: "goal-missing", good: "goal-ok" }[result.tone] || ""}">${pesos(result.value)}</strong></div>${compare(p.gross, before.profit.gross, before.costed.length).replace("más que", "más por trabajo que").replace("menos que", "menos por trabajo que")}`;
   }
   function renderUncosted(f) {
     const all = data.orders.filter((x) => x.negocio === "i30" && x.estado === "Entregado" && !x.costos_cargados), box = $("#report-uncosted"); box.hidden = !all.length; if (!all.length) return;
@@ -1618,7 +1618,7 @@
     notice("Cierre descargado en Excel.");
   }
   function fixedCosts() { return Array.isArray(data.settings.fixedCosts) ? data.settings.fixedCosts : []; }
-  function renderMonthGoal(f, current) {
+  function renderMonthGoal(f, current, monthInProgress) {
     const box = $("#month-goal"); if (!box) return;
     if (!fixedCosts().length) { box.innerHTML = '<p class="muted">Cargá tus gastos fijos para ver cuánto te queda de verdad.</p>'; return; }
     const total = f.profit.fixed + f.profit.others, earned = f.profit.gross;
@@ -1626,7 +1626,7 @@
     const missing = total - earned, percent = total > 0 ? Math.max(0, Math.min(100, Math.round(earned / total * 100))) : 100;
     const average = f.costed.length ? (f.profit.jobsTotal - f.profit.jobsCost) / f.costed.length : 0;
     const jobsLeft = current && missing > 0 && average > 0 ? Math.ceil(missing / average) : 0;
-    box.innerHTML = `<div class="goal-bar" role="img" aria-label="${percent}% de los gastos cubierto"><i style="width:${percent}%"></i></div><div class="goal-line"><span>${percent}% de los gastos cubierto</span><b class="${missing > 0 ? "goal-missing" : "goal-ok"}">${missing > 0 ? "Falta" : "Te queda"} ${money(Math.abs(missing))}</b></div>${jobsLeft ? `<p class="muted">Son unos ${jobsLeft} trabajos más, al promedio de ${money(average)} por trabajo.</p>` : ""}`;
+    box.innerHTML = `<div class="goal-bar" role="img" aria-label="${percent}% de los gastos cubierto"><i style="width:${percent}%"></i></div><div class="goal-line"><span>${percent}% de los gastos cubierto</span><b class="${missing > 0 ? (monthInProgress ? "" : "goal-missing") : "goal-ok"}">${missing > 0 ? "Falta" : "Te queda"} ${money(Math.abs(missing))}</b></div>${jobsLeft ? `<p class="muted">Son unos ${jobsLeft} trabajos más, al promedio de ${money(average)} por trabajo.</p>` : ""}`;
   }
   function renderOrigins(orders) {
     const box = $("#origin-report"); if (!box) return;

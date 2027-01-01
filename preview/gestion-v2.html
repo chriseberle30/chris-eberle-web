@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="theme-color" content="#0b1428">
   <title>Gestion30 · Sistema de gestión</title>
-  <link rel="stylesheet" href="assets/gestion-v2-dollar-prices.css?v=14" media="screen">
+  <link rel="stylesheet" href="assets/gestion-v2-dollar-prices.css?v=15" media="screen">
   <link rel="stylesheet" href="assets/gestion-v2-print.css?v=2">
 <script>window.addEventListener("error",function(e){var p=document.querySelector("#loading-screen p");if(p)p.textContent="No se pudo iniciar Gestión: "+(e.message||"error al cargar un archivo");});window.addEventListener("unhandledrejection",function(e){var p=document.querySelector("#loading-screen p");var r=e.reason;if(p)p.textContent="Error al conectar: "+(r&&r.message?r.message:String(r||"error desconocido"));});</script>
   <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js" defer></script>
@@ -31,9 +31,9 @@
     }
     function ready() { return new Promise(function (resolve) { if (document.readyState !== "loading") resolve(); else document.addEventListener("DOMContentLoaded", resolve); }); }
     ready().then(function () { return library(0); })
-      .then(function () { return load("assets/e30-gestion-domain.js?v=i30-4"); })
+      .then(function () { return load("assets/e30-gestion-domain.js?v=i30-5"); })
       .then(function () { return load("assets/gestion-v2-xlsx.js?v=1"); })
-      .then(function () { return load("assets/gestion-v2-dollar-prices.js?v=20"); })
+      .then(function () { return load("assets/gestion-v2-dollar-prices.js?v=21"); })
       .catch(function () {
         var text = document.querySelector("#loading-screen p"); if (!text) return;
         text.textContent = "No se pudo cargar el sistema. Revisá internet y volvé a intentar. ";
@@ -93,7 +93,7 @@ qz.security.setSignaturePromise(function(toSign){
       <div class="sidebar-bottom"><span class="connection-dot"></span><span id="connection-label">Conectando</span><button id="sign-out" class="button ghost full">Cerrar sesión</button></div>
     </aside>
     <div class="main-column">
-      <header class="topbar"><button id="menu-toggle" class="icon-button mobile-only" aria-label="Abrir menú"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button><div><p class="eyebrow brand-identity">GESTION30 · SISTEMA DE GESTIÓN</p><h1 id="page-title">Inicio</h1></div><div class="top-actions"><span id="user-label" class="user-chip"></span><button id="new-order" class="button primary" hidden>＋ Nueva orden</button></div></header>
+      <header class="topbar"><button id="menu-toggle" class="icon-button mobile-only" aria-label="Abrir menú"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button><div><p class="eyebrow brand-identity">GESTION30 · SISTEMA DE GESTIÓN</p><h1 id="page-title">Inicio</h1></div><div class="top-actions"><button id="global-open" class="button search-open" type="button" aria-label="Buscar en todo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14Zm5 12 4 4"/></svg><span>Buscar</span></button><span id="user-label" class="user-chip"></span><button id="new-order" class="button primary" hidden>＋ Nueva orden</button></div></header>
       <main class="content">
         <section id="view-inicio" class="view">
           <div class="home-blue-card panel" aria-live="polite">
@@ -130,6 +130,7 @@ qz.security.setSignaturePromise(function(toSign){
           <div class="panel table-panel"><div class="panel-heading orders-heading"><div><h2>Reparaciones</h2><p class="muted">Órdenes actuales y su saldo</p></div><div class="orders-heading-actions"><span id="order-count" class="count-label"></span><button type="button" id="orders-new-order" class="button primary">＋ Crear orden</button></div></div><div id="orders-list" class="orders-list"></div></div>
         </section>
         <section id="view-clientes" class="view" hidden>
+          <div class="price-chips" role="group" aria-label="Qué ver"><button type="button" class="filter-chip active" data-client-tab="clientes" aria-pressed="true">Clientes</button><button type="button" class="filter-chip" data-client-tab="gremios" aria-pressed="false">Gremios</button></div>
           <div class="toolbar"><div class="search-wrap"><span>⌕</span><input id="client-search" type="search" placeholder="Buscar por nombre o teléfono…"></div><button id="new-client" class="button primary">＋ Nuevo cliente</button></div>
           <div id="clients-list" class="client-grid"></div>
         </section>

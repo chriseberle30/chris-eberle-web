@@ -88,7 +88,7 @@
     for (const word of words) {
       const safe = word.replace(/[(),.*%_]/g, " ").trim(); if (!safe) continue;
       const idClause = /^\d+$/.test(safe) ? `id.eq.${Number(safe)},` : "";
-      query = query.or(`${idClause}cliente.ilike.%${safe}%,telefono.ilike.%${safe}%,modelo.ilike.%${safe}%,falla.ilike.%${safe}%,gremio.ilike.%${safe}%`);
+      query = query.or(`${idClause}cliente.ilike.%${safe}%,telefono.ilike.%${safe}%,modelo.ilike.%${safe}%,falla.ilike.%${safe}%,gremio.ilike.%${safe}%,imei.ilike.%${safe}%`);
     }
     return query;
   }
@@ -238,7 +238,7 @@
     const missing = [];
     const extra = (name, job) => job.catch(() => { missing.push(name); return null; });
     const [allOrders, clients, prices, cash, stockItems, sales, claims, orderParts, orderHistory, stockMoves, settings] = await Promise.all([
-      fetchAllRows("ordenes", "*,pagos(id,importe,medio,creado)"), fetchAllRows("clientes"), fetchAllRows("precios"),
+      fetchAllRows("ordenes", "*,pagos(*)"), fetchAllRows("clientes"), fetchAllRows("precios"),
       fetchAllRows("caja_movimientos"), fetchAllRows("stock_items"), fetchAllRows("ventas", "*,venta_items(*)"), fetchAllRows("reclamos_garantia"), fetchAllRows("orden_repuestos"),
       extra("historial de órdenes", fetchAllRows("orden_historial")), extra("movimientos de stock", fetchAllRows("stock_movimientos")),
       extra("configuración", (async () => { const { data: row, error } = await sb.from("business_settings").select("settings").maybeSingle(); if (error) throw error; return row?.settings || null; })()),
@@ -406,10 +406,18 @@
     }).join("") || emptyState("orders", rows.length || $("#order-search").value.trim() ? "No hay órdenes con esa búsqueda o filtro." : "Todavía no hay órdenes para mostrar.");
   }
   function renderClients(search = "") {
-    const terms = search.toLocaleLowerCase("es-AR").trim().split(/\s+/).filter(Boolean);
-    const rows = data.clients.filter((client) => terms.every((term) => `${client.nombre} ${client.telefono || ""} ${client.email || ""}`.toLocaleLowerCase("es-AR").includes(term)));
+    const terms = fold(search).split(/\s+/).filter(Boolean), guilds = renderClients.tab === "gremios";
+    $$("[data-client-tab]").forEach((x) => { const on = (x.dataset.clientTab === "gremios") === guilds; x.classList.toggle("active", on); x.setAttribute("aria-pressed", String(on)); });
+    $("#client-search").placeholder = guilds ? "Buscar gremio…" : "Buscar por nombre o teléfono…"; $("#new-client").hidden = guilds;
+    if (guilds) {
+      const accounts = known("orders") ? Rules.guildAccounts(data.orders).filter((x) => terms.every((term) => fold(x.name).includes(term))) : [];
+      $("#clients-list").innerHTML = accounts.map((x) => `<button type="button" class="client-card" data-guild="${esc(x.key)}"><b>${esc(x.name)}</b><span>${x.rows.length === 1 ? "1 equipo" : `${x.rows.length} equipos`}${x.since ? ` · debe desde el ${shortDay(x.since)}` : ""}</span><span class="client-orders">${x.delivered.length ? `Debe ${formatCashSums(x.owed)}` : "Al día"}</span></button>`).join("")
+        || emptyState("orders", terms.length ? "No encontramos gremios con esa búsqueda." : "Todavía no hay órdenes de gremio.");
+      return;
+    }
+    const rows = data.clients.filter((client) => terms.every((term) => fold(`${client.nombre} ${client.telefono || ""} ${client.email || ""}`).includes(term)));
     $("#clients-list").innerHTML = rows.map((client) => {
-      return `<article class="client-card" data-client="${esc(client.id)}"><b>${esc(client.nombre)}</b><span>${esc(client.telefono || "Sin teléfono")}${client.email ? ` · ${esc(client.email)}` : ""}</span><span class="client-orders">Ver historial de reparaciones</span></article>`;
+      return `<article class="client-card" data-client="${esc(client.id)}"><b>${esc(client.nombre)}</b><span>${esc(client.telefono || "Sin teléfono")}${client.email ? ` · ${esc(client.email)}` : ""}</span><span class="client-orders">Ver equipos, gastos y garantías</span></article>`;
     }).join("") || emptyState("clients", terms.length ? "No encontramos clientes con esa búsqueda." : "Todavía no hay clientes. Se crean solos al cargar una orden.");
   }
   function renderPrices(search = "") {
@@ -749,24 +757,84 @@
     data.currentOrder = order;
     const [{ data: history, error: historyError }, { data: payments, error: paymentsError }, { data: parts, error: partsError }] = await Promise.all([
       sb.from("orden_historial").select("id,evento,detalle,creado").eq("orden_id", order.id).order("creado", { ascending: false }).limit(100),
-      sb.from("pagos").select("id,importe,medio,creado").eq("orden_id", order.id).order("creado", { ascending: false }),
+      sb.from("pagos").select("*").eq("orden_id", order.id).order("creado", { ascending: false }),
       sb.from("orden_repuestos").select("id,item_id,descripcion,cantidad,costo_unitario").eq("orden_id", order.id).order("id"),
     ]);
     if (historyError || paymentsError || partsError) return notice(`No se pudo cargar el historial: ${(historyError || paymentsError || partsError).message}`, true);
     const due = Rules.balance({ ...order, pagos: payments || [] });
-    let photoUrl = ""; if (order.foto_path) { const signed = await sb.storage.from("ordenes-fotos").createSignedUrl(order.foto_path, 300); photoUrl = signed.data?.signedUrl || ""; }
     const stateOptions = Rules.ORDER_STATES.map((state) => `<option value="${esc(state)}" ${state === order.estado ? "selected" : ""}>${esc(state)}</option>`).join("");
-    const body = `<div class="detail-grid"><div class="detail-item"><small>Cliente</small><b>${esc(order.clientes?.nombre || order.cliente || order.gremio || "Sin nombre")}</b></div><div class="detail-item"><small>Equipo</small><b>${esc(order.modelo)}</b></div><div class="detail-item"><small>Estado</small><b>${esc(order.estado)}</b></div><div class="detail-item"><small>Total · saldo · ${esc(order.moneda || "ARS")}</small><b>${orderMoney(order.total, order)} · ${orderMoney(due, order)}</b></div><div class="detail-item"><small>Falla / trabajo</small><b>${esc(order.falla || "—")}</b></div><div class="detail-item"><small>Teléfono</small><b>${esc(order.telefono || order.clientes?.telefono || "—")}</b></div><div class="detail-item"><small>IMEI / serie</small><b>${esc(order.imei || "—")}</b></div><div class="detail-item"><small>Creada</small><b>${date(order.creada)}</b></div></div><div class="quick-actions">${due > 0 ? `<button class="button primary" data-payment="${order.id}" data-balance="${due}">＋ Registrar pago / seña</button>` : ""}<button class="button whatsapp-action" data-whatsapp-order="${order.id}">WhatsApp</button>${order.estado === "Entregado" ? `<button class="button" type="button" data-delivery-message="${order.id}">Mensaje de entrega</button>` : ""}<button class="button" data-edit-order="${order.id}">Editar orden</button><button class="button" type="button" data-add-part="${order.id}">＋ Repuesto</button><button class="button" data-costs="${order.id}">Otros costos</button><button class="button" data-add-photo="${order.id}">${order.foto_path ? "Cambiar foto" : "Agregar foto opcional"}</button><button class="button" data-ticket="${order.id}" data-ticket-type="recepcion">Imprimir recepción</button><button class="button" data-ticket="${order.id}" data-ticket-type="entrega">Imprimir entrega</button>${order.borrada ? `<button class="button" data-restore="${order.id}">Restaurar</button>` : `<button class="button danger" data-trash="${order.id}">Enviar a papelera</button>`}</div><div class="field state-editor"><label for="detail-state">Cambiar estado</label><select id="detail-state">${stateOptions}</select><button class="button primary" type="button" data-update-state="${order.id}">Guardar estado</button></div>${photoUrl ? `<div class="order-photo-preview"><img src="${esc(photoUrl)}" alt="Foto del equipo recibido"><small>Foto privada de la orden</small></div>` : ""}<h3 class="section-title">Repuestos usados</h3>${(parts || []).map((part) => `<div class="payment-row"><span>${esc(part.descripcion)}${Number(part.cantidad) > 1 ? ` × ${Number(part.cantidad)}` : ""} · ${part.item_id ? "del stock" : "comprado"}</span><span class="part-cost"><b>${money(Number(part.costo_unitario) * Number(part.cantidad))}</b><button class="icon-button" type="button" data-remove-part="${part.id}" aria-label="Quitar ${esc(part.descripcion)}">×</button></span></div>`).join("") || `<p class="muted">Todavía no cargaste repuestos.</p>`}<h3 class="section-title">Pagos registrados</h3>${(payments || []).map((payment) => `<div class="payment-row"><span>${date(payment.creado)} · ${esc(payment.medio || "Efectivo")}</span><b>${orderMoney(payment.importe, order)}</b></div>`).join("") || `<p class="muted">Todavía no hay pagos registrados.</p>`}<h3 class="section-title">Historial de la reparación</h3>${(history || []).map((entry) => `<div class="history-item"><b>${esc(entry.evento)}</b>${entry.detalle ? ` · ${esc(entry.detalle)}` : ""}<small>${date(entry.creado)}</small></div>`).join("") || `<p class="muted">Sin eventos de historial.</p>`}`;
+    const body = `<div class="detail-grid"><div class="detail-item"><small>Cliente</small><b>${esc(order.clientes?.nombre || order.cliente || order.gremio || "Sin nombre")}</b></div><div class="detail-item"><small>Equipo</small><b>${esc(order.modelo)}</b></div><div class="detail-item"><small>Estado</small><b>${esc(order.estado)}</b></div><div class="detail-item"><small>Total · saldo · ${esc(order.moneda || "ARS")}</small><b>${orderMoney(order.total, order)} · ${orderMoney(due, order)}</b></div><div class="detail-item"><small>Falla / trabajo</small><b>${esc(order.falla || "—")}</b></div><div class="detail-item"><small>Teléfono</small><b>${esc(order.telefono || order.clientes?.telefono || "—")}</b></div><div class="detail-item"><small>IMEI / serie</small><b>${esc(order.imei || "—")}</b></div><div class="detail-item"><small>Creada</small><b>${date(order.creada)}</b></div></div><div class="quick-actions">${due > 0 ? `<button class="button primary" data-payment="${order.id}" data-balance="${due}">＋ Registrar pago / seña</button>` : ""}<button class="button whatsapp-action" data-whatsapp-order="${order.id}">WhatsApp</button>${order.estado === "Entregado" ? `<button class="button" type="button" data-delivery-message="${order.id}">Mensaje de entrega</button>` : ""}<button class="button" data-edit-order="${order.id}">Editar orden</button><button class="button" type="button" data-add-part="${order.id}">＋ Repuesto</button><button class="button" data-costs="${order.id}">Otros costos</button><button class="button" data-ticket="${order.id}" data-ticket-type="recepcion">Imprimir recepción</button><button class="button" data-ticket="${order.id}" data-ticket-type="entrega">Imprimir entrega</button>${order.borrada ? `<button class="button" data-restore="${order.id}">Restaurar</button>` : `<button class="button danger" data-trash="${order.id}">Enviar a papelera</button>`}</div><div class="field state-editor"><label for="detail-state">Cambiar estado</label><select id="detail-state">${stateOptions}</select><button class="button primary" type="button" data-update-state="${order.id}">Guardar estado</button></div><h3 class="section-title">Fotos</h3><div id="order-photos" class="photo-groups"><p class="muted">Cargando fotos…</p></div><h3 class="section-title">Repuestos usados</h3>${(parts || []).map((part) => `<div class="payment-row"><span>${esc(part.descripcion)}${Number(part.cantidad) > 1 ? ` × ${Number(part.cantidad)}` : ""} · ${part.item_id ? "del stock" : "comprado"}</span><span class="part-cost"><b>${money(Number(part.costo_unitario) * Number(part.cantidad))}</b><button class="icon-button" type="button" data-remove-part="${part.id}" aria-label="Quitar ${esc(part.descripcion)}">×</button></span></div>`).join("") || `<p class="muted">Todavía no cargaste repuestos.</p>`}<h3 class="section-title">Pagos registrados</h3>${(payments || []).map((payment) => `<div class="payment-row"><span>${date(payment.creado)} · ${esc(payment.medio || "Efectivo")}${payment.cobrado_ars ? `<small>Recibiste ${money(payment.cobrado_ars)} a ${money(payment.cotizacion)} por dólar</small>` : ""}</span><b>${orderMoney(payment.importe, order)}</b></div>`).join("") || `<p class="muted">Todavía no hay pagos registrados.</p>`}<h3 class="section-title">Historial de la reparación</h3>${(history || []).map((entry) => `<div class="history-item"><b>${esc(entry.evento)}</b>${entry.detalle ? ` · ${esc(entry.detalle)}` : ""}<small>${date(entry.creado)}</small></div>`).join("") || `<p class="muted">Sin eventos de historial.</p>`}`;
     openModal(`Orden #${order.id}`, "DETALLE DE REPARACIÓN", body, `<button class="button" type="button" data-close>Cerrar</button>`);
     $("#modal-form").dataset.action = "dismiss";
+    showOrderPhotos(order);
   }
+  const orderRow = (x, detail, value) => `<button type="button" class="drill-row" data-open-order="${x.id}"><span><b>#${x.id} · ${esc(x.modelo || "Equipo")}</b><small>${detail}</small></span>${value ? `<b class="money">${value}</b>` : ""}</button>`;
+  const dueText = (x) => Rules.isVoid(x) ? "" : Rules.balance(x) > 0 ? ` · debe ${orderMoney(Rules.balance(x), x)}` : Number(x.total) > 0 ? " · pagado" : "";
   async function openClient(clientId) {
     const client = data.clients.find((row) => String(row.id) === String(clientId)); if (!client) return;
-    const { data: linked, error } = await sb.from("ordenes").select("id,cliente_id,cliente,modelo,estado,total,negocio,creada,borrada").eq("cliente_id", client.id).eq("negocio", "i30").order("creada", { ascending: false }).limit(1000);
+    const { data: linked, error } = await sb.from("ordenes").select("*,pagos(id,importe,medio,creado)").eq("cliente_id", client.id).eq("negocio", "i30").order("creada", { ascending: false }).limit(1000);
     if (error) return notice(`No se pudo cargar el historial del cliente: ${error.message}`, true);
-    const orders = linked || [];
-    const body = `<div class="detail-grid"><div class="detail-item"><small>Teléfono</small><b>${esc(client.telefono || "—")}</b></div><div class="detail-item"><small>Email</small><b>${esc(client.email || "—")}</b></div></div><p>${esc(client.notas || "Sin notas")}</p><h3 class="section-title">Historial de reparaciones · ${orders.length}</h3>${orders.map((order) => `<div class="history-item" data-open-order="${order.id}"><b>#${order.id} · ${esc(order.modelo || "Equipo")}</b> · ${esc(order.borrada ? "En papelera" : order.estado)} · ${orderMoney(order.total, order)}<small>${date(order.creada)}</small></div>`).join("") || `<p class="muted">Este cliente todavía no tiene órdenes asociadas.</p>`}<div class="quick-actions"><button class="button" data-edit-client="${esc(client.id)}">Editar cliente</button><button class="button primary" data-client-new-order="${esc(client.id)}">＋ Crear orden</button></div>`;
+    const orders = linked || [], s = Rules.customerSummary(orders, new Date()), trashed = orders.filter((x) => x.borrada);
+    const device = (x) => `<div class="device"><p><b>${esc(x.model)}</b>${x.imei ? ` <span class="muted">IMEI ${esc(x.imei)}</span>` : ""}</p>${x.orders.map((o) => orderRow(o, `${esc(o.falla || "Sin detalle")} · ${esc(o.estado)}${dueText(o)}<br>${date(o.creada)}`, orderMoney(o.total, o))).join("")}</div>`;
+    const body = `<div class="detail-grid"><div class="detail-item"><small>Teléfono</small><b>${esc(client.telefono || "—")}</b></div><div class="detail-item"><small>Email</small><b>${esc(client.email || "—")}</b></div><div class="detail-item"><small>Pagó en total</small><b>${formatCashSums(s.spent)}</b></div><div class="detail-item"><small>Saldo pendiente</small><b>${formatCashSums(s.owed)}</b></div></div><p>${esc(client.notas || "Sin notas")}</p>
+      <div class="quick-actions"><button class="button" type="button" data-edit-client="${esc(client.id)}">Editar cliente</button><button class="button primary" type="button" data-client-new-order="${esc(client.id)}">＋ Crear orden</button></div>
+      <h3 class="section-title">Garantías vigentes</h3>${s.warranties.map((x) => orderRow(x.order, esc(x.order.falla || "Trabajo realizado"), `hasta el ${shortDay(x.until)}`)).join("") || '<p class="muted">No tiene garantías vigentes.</p>'}
+      <h3 class="section-title">Equipos</h3>${s.devices.map(device).join("") || '<p class="muted">Este cliente todavía no tiene órdenes.</p>'}${trashed.length ? `<h3 class="section-title">En papelera</h3>${trashed.map((o) => orderRow(o, date(o.creada), "")).join("")}` : ""}`;
     openModal(client.nombre, "CLIENTE E HISTORIAL", body, `<button class="button" type="button" data-close>Cerrar</button>`);
+    $("#modal-form").dataset.action = "dismiss";
+  }
+  // ---- Cuenta corriente del gremio ----
+  const findGuild = (key) => Rules.guildAccounts(data.orders).find((x) => x.key === key);
+  function openGuild(key) {
+    const account = findGuild(key); if (!account) return;
+    const shop = account.owing.filter((x) => x.estado !== "Entregado"), owing = new Set(account.owing), settled = account.rows.filter((x) => !owing.has(x)).sort((a, b) => Number(b.id) - Number(a.id));
+    const payments = account.rows.flatMap((x) => (x.pagos || []).map((p) => ({ ...p, order: x }))).sort((a, b) => new Date(b.creado) - new Date(a.creado));
+    const section = (title, rows, row, empty = "") => rows.length || empty ? `<h3 class="section-title">${title}</h3>${rows.map(row).join("") || `<p class="muted">${empty}</p>`}` : "";
+    const owed = (x) => orderRow(x, `${esc(x.falla || "Sin detalle")} · ${x.estado === "Entregado" ? `entregado el ${shortDay(Rules.deliveredAt(x))}` : esc(x.estado)}${Rules.paid(x) ? `<br>Pagó ${orderMoney(Rules.paid(x), x)} de ${orderMoney(x.total, x)}` : ""}`, orderMoney(Rules.balance(x), x));
+    openModal(account.name, "CUENTA CORRIENTE", `<div class="detail-grid"><div class="detail-item"><small>Debe por equipos entregados</small><b>${formatCashSums(account.owed)}</b></div><div class="detail-item"><small>Por cobrar, en el taller</small><b>${formatCashSums(account.inShop)}</b></div></div>
+      ${account.owing.length ? `<div class="quick-actions"><button class="button primary" type="button" data-guild-pay="${esc(account.key)}">＋ Registrar cobro</button></div>` : ""}
+      ${section("Entregados sin pagar", account.delivered, owed, "No debe equipos entregados.")}${section("En el taller", shop, owed)}
+      ${section("Últimos pagos", payments.slice(0, 20), (p) => `<div class="payment-row"><span>${shortDay(p.creado)} · orden #${p.order.id} · ${esc(p.medio || "Efectivo")}</span><b>${orderMoney(p.importe, p.order)}</b></div>`)}
+      ${section("Sin saldo", settled, (x) => orderRow(x, `${esc(x.falla || "Sin detalle")} · ${esc(x.estado)} · ${shortDay(x.creada)}`, orderMoney(x.total, x)))}`, '<button class="button" type="button" data-close>Cerrar</button>');
+    $("#modal-form").dataset.action = "dismiss";
+  }
+  function openGuildPayment(key) {
+    const account = findGuild(key); if (!account?.owing.length) return;
+    const currencies = [...new Set(account.owing.map((x) => x.moneda || "ARS"))], first = (account.delivered[0] || account.owing[0]).moneda || "ARS";
+    const body = `${currencies.length > 1 ? `<div class="segmented" role="group" aria-label="Moneda del cobro">${["ARS", "USD"].map((x) => `<button type="button" data-guild-currency="${x}">${x === "USD" ? "Equipos en dólares" : "Equipos en pesos"}</button>`).join("")}</div>` : ""}<div id="guild-orders"></div>
+      <div class="quick-pair">${formField("Importe recibido *", "importe", "", "number")}${selectField("Medio de pago", "medio", Rules.PAYMENT_METHODS, "Efectivo")}</div><div id="guild-split" aria-live="polite"></div>`;
+    openModal("Registrar cobro", account.name.toUpperCase(), body, actionButtons("Cancelar", "Registrar cobro"));
+    const form = $("#modal-form"), field = $("#f-importe"); form.dataset.action = "guild-payment"; form.dataset.id = key; field.step = "any"; field.min = "0"; field.inputMode = "decimal";
+    const chosen = () => { const ids = new Set($$("#guild-orders input:checked").map((x) => x.value)); return account.owing.filter((x) => ids.has(String(x.id))); };
+    const showSplit = () => {
+      let text; try { const parts = Rules.splitPayment(chosen(), field.value); text = `<p class="muted">Se anota en ${parts.length === 1 ? "1 orden" : `${parts.length} órdenes`}, empezando por la más vieja:</p>${parts.map((x) => `<div class="payment-row"><span>#${x.order.id} · ${esc(x.order.modelo || "Equipo")}${x.importe < Rules.balance(x.order) ? " · queda con saldo" : ""}</span><b>${orderMoney(x.importe, x.order)}</b></div>`).join("")}`; }
+      catch (error) { text = `<p class="muted">${esc(error.message)}</p>`; }
+      $("#guild-split").innerHTML = text;
+    };
+    const total = () => { const sums = currencySums(chosen(), Rules.balance); field.value = Math.round((sums.ars + sums.usd) * 100) / 100 || ""; showSplit(); };
+    const setCurrency = (currency) => {
+      $$("[data-guild-currency]").forEach((x) => x.setAttribute("aria-pressed", String(x.dataset.guildCurrency === currency)));
+      $("#guild-orders").innerHTML = account.owing.filter((x) => (x.moneda || "ARS") === currency).map((x) => `<label class="check-row"><input type="checkbox" value="${x.id}" ${x.estado === "Entregado" ? "checked" : ""}><span><b>#${x.id} · ${esc(x.modelo || "Equipo")}</b><small>${x.estado === "Entregado" ? `Entregado el ${shortDay(Rules.deliveredAt(x))}` : esc(x.estado)}</small></span><b class="money">${orderMoney(Rules.balance(x), x)}</b></label>`).join("");
+      $("#modal-body label[for=f-importe]").textContent = `Importe recibido (${currency === "USD" ? "US$" : "$"}) *`; total();
+    };
+    $("#guild-orders").addEventListener("change", total); field.addEventListener("input", showSplit);
+    $$("[data-guild-currency]").forEach((x) => x.addEventListener("click", () => { if (!data.attempt) setCurrency(x.dataset.guildCurrency); }));
+    form._guildOrders = chosen; setCurrency(first);
+  }
+  // ---- Buscador general ----
+  function openSearch() {
+    openModal("Buscar", "ÓRDENES Y CLIENTES", '<div class="search-wrap"><span>⌕</span><input id="global-search" type="search" placeholder="Cliente, teléfono, modelo, IMEI o número…" aria-label="Buscar en todo" autocomplete="off" enterkeyhint="search"></div><div id="global-results" aria-live="polite"></div>', '<button class="button" type="button" data-close>Cerrar</button>');
+    $("#modal-form").dataset.action = "dismiss";
+    const input = $("#global-search"), box = $("#global-results");
+    const show = () => {
+      if (!input.value.trim()) { box.innerHTML = '<p class="muted">También busca en la papelera.</p>'; return; }
+      const found = Rules.searchAll([...data.orders, ...data.trash], data.clients, input.value), top = found.orders.slice(0, 40), people = found.clients.slice(0, 10);
+      box.innerHTML = `${people.length ? `<h3 class="section-title">Clientes</h3>${people.map((x) => `<button type="button" class="drill-row" data-client="${esc(x.id)}"><span><b>${esc(x.nombre)}</b><small>${esc(x.telefono || "Sin teléfono")}</small></span></button>`).join("")}` : ""}${top.length ? `<h3 class="section-title">Órdenes</h3>${top.map((x) => orderRow(x, `${esc(orderPerson(x))} · ${esc(x.borrada ? "En papelera" : x.estado)}${x.borrada ? "" : dueText(x)}<br>${esc(x.falla || "")}`, shortDay(x.creada))).join("")}` : ""}${found.orders.length > top.length ? `<p class="muted">Hay ${found.orders.length - top.length} más. Escribí algo más para achicar la lista.</p>` : ""}`
+        || emptyState(["orders", "clients", "trash"], "No encontramos nada con esa búsqueda.");
+    };
+    ["input", "change"].forEach((name) => input.addEventListener(name, (event) => { event.stopPropagation(); show(); }));
+    input.addEventListener("keydown", (event) => { if (event.key !== "Enter") return; event.preventDefault(); box.querySelector("[data-open-order],[data-client]")?.click(); });
+    show(); input.focus();
   }
   function openPartForm(order) {
     const items = data.stockItems.filter((x) => x.activo && Number(x.cantidad) > 0).sort((a, b) => a.nombre.localeCompare(b.nombre, "es"));
@@ -792,6 +860,9 @@
     if (!confirm("¿Quitar este repuesto? Si salió del stock, vuelve; si lo compraste, se borra esa salida de Caja.")) return;
     const { data: orderId, error } = await sb.rpc("e30_quitar_repuesto", { p_id: Number(partId) });
     if (error) return notice(error.message, true);
+    // Si era el único costo, la orden vuelve a Costos pendientes: un costo de $ 0 mostraría ganancia de más.
+    const { data: left } = await sb.from("ordenes").select("costo").eq("id", orderId).maybeSingle();
+    if (left && !(Number(left.costo) > 0)) await sb.from("ordenes").update({ costos_cargados: false }).eq("id", orderId);
     closeModal(); await refresh(); notice("Repuesto quitado."); await openOrder(orderId);
   }
   function restockItems() { return data.stockItems.filter((x) => x.activo && Number(x.minimo) > 0 && Number(x.cantidad) <= Number(x.minimo)).sort((a, b) => Number(a.cantidad) - Number(b.cantidad)); }
@@ -813,7 +884,7 @@
     openModal("Completar costos", `ORDEN #${order.id} · ${esc(order.modelo || "")}`, body, actionButtons("Después", "Guardar costos"));
     $("#modal-form").dataset.action = "save-order-costs"; $("#modal-form").dataset.id = order.id;
   }
-  async function storeOrderPhoto(orderId, file) {
+  async function storeOrderPhoto(orderId, file, moment = "ingreso") {
     if (!file || !file.type.startsWith("image/")) throw new Error("Elegí una imagen válida.");
     const image = new Image(), objectUrl = URL.createObjectURL(file);
     try {
@@ -825,20 +896,103 @@
       let quality=0.58;while(blob.size>240*1024&&quality>=0.38){blob=await new Promise(resolve=>canvas.toBlob(resolve,"image/jpeg",quality));quality-=0.08;}
       if(blob.size>256*1024)throw new Error("La foto sigue siendo pesada. Probá con otra imagen.");
       const {data:userData,error:userError}=await sb.auth.getUser();if(userError||!userData.user)throw new Error("La sesión expiró. Volvé a ingresar.");
-      const path=userData.user.id+"/"+orderId+".jpg";
+      // La primera de ingreso conserva el nombre de siempre; las demás se reconocen por el nombre, sin tocar la base.
+      const order=[...data.orders,...data.trash].find(x=>String(x.id)===String(orderId));
+      const first=moment==="ingreso"&&!order?.foto_path, path=userData.user.id+"/"+orderId+(first?"":"-"+moment+"-"+Date.now())+".jpg";
       const uploaded=await sb.storage.from("ordenes-fotos").upload(path,blob,{contentType:"image/jpeg",upsert:true});if(uploaded.error)throw uploaded.error;
-      const saved=await sb.from("ordenes").update({foto_path:path}).eq("id",orderId);if(saved.error)throw saved.error;
+      if(first){const saved=await sb.from("ordenes").update({foto_path:path}).eq("id",orderId);if(saved.error)throw saved.error;if(order)order.foto_path=path;}
     } finally { URL.revokeObjectURL(objectUrl); }
   }
-  async function addOrderPhoto(orderId) {
+  async function addOrderPhoto(orderId, moment) {
     const input=document.createElement("input");input.type="file";input.accept="image/*";input.capture="environment";
-    input.addEventListener("change",async()=>{const file=input.files?.[0];if(!file)return;try{await storeOrderPhoto(orderId,file);notice("Foto comprimida y guardada (máximo 256 KB).");await refresh();await openOrder(orderId);}catch(error){notice("No se pudo guardar la foto: "+(error.message||error),true);}},{once:true});input.click();
+    input.addEventListener("change",async()=>{const file=input.files?.[0];if(!file)return;try{notice("Guardando la foto…");await storeOrderPhoto(orderId,file,moment);notice("Foto guardada.");}catch(error){notice("No se pudo guardar la foto: "+(error.message||error),true);}if(String(data.currentOrder?.id)===String(orderId))await showOrderPhotos(data.currentOrder);},{once:true});input.click();
   }
-  function openPayment(orderId, balance) {
-    const order = data.orders.find(row => String(row.id) === String(orderId)) || data.currentOrder || { moneda: "ARS" };
-    const body = `<div class="form-grid">${formField("Importe del pago *", "importe", balance, "number")}${selectField("Medio de pago", "medio", Rules.PAYMENT_METHODS, "Efectivo")}<p class="muted span-2">Saldo actual: ${orderMoney(balance, order)} · moneda ${esc(order.moneda || "ARS")}. El pago queda asociado a la orden.</p></div>`;
+  async function listOrderPhotos(order) {
+    const { data: userData, error: userError } = await sb.auth.getUser(); if (userError || !userData.user) throw new Error("La sesión expiró.");
+    const { data: files, error } = await sb.storage.from("ordenes-fotos").list(userData.user.id, { search: `${order.id}-`, limit: 100 }); if (error) throw error;
+    const extra = (files || []).map((x) => ({ x, match: x.name.match(/^(\d+)-(ingreso|entrega)-(\d+)\.jpg$/) })).filter(({ match }) => match && match[1] === String(order.id)).sort((a, b) => Number(a.match[3]) - Number(b.match[3])).map(({ x, match }) => ({ path: `${userData.user.id}/${x.name}`, moment: match[2] }));
+    const photos = [...(order.foto_path ? [{ path: order.foto_path, moment: "ingreso" }] : []), ...extra]; if (!photos.length) return [];
+    const { data: signed, error: signError } = await sb.storage.from("ordenes-fotos").createSignedUrls(photos.map((x) => x.path), 600); if (signError) throw signError;
+    return photos.map((x, i) => ({ ...x, url: signed?.[i]?.signedUrl || "" }));
+  }
+  async function showOrderPhotos(order) {
+    const box = $("#order-photos"); if (!box) return; let photos = null;
+    try { photos = await listOrderPhotos(order); } catch (_) { /* se avisa abajo */ }
+    if (!box.isConnected) return;
+    box.innerHTML = [["ingreso", "Ingreso"], ["entrega", "Entrega"]].map(([moment, label]) => {
+      const rows = (photos || []).filter((x) => x.moment === moment);
+      return `<div><p><b>${label}</b></p>${rows.length ? `<div class="photo-row">${rows.map((x, i) => `<figure>${x.url ? `<a href="${esc(x.url)}" target="_blank" rel="noopener"><img src="${esc(x.url)}" alt="Foto de ${moment} ${i + 1}"></a>` : '<p class="muted">No se pudo abrir.</p>'}<button class="button" type="button" data-remove-photo="${esc(x.path)}">Quitar</button></figure>`).join("")}</div>` : photos ? '<p class="muted">Sin fotos.</p>' : ""}<button class="button" type="button" data-add-photo="${order.id}" data-moment="${moment}">＋ Foto de ${moment}</button></div>`;
+    }).join("") + (photos ? "" : '<p class="muted">No pudimos cargar las fotos guardadas. Cerrá la orden y volvé a abrirla.</p>');
+  }
+  async function removeOrderPhoto(path) {
+    const order = data.currentOrder; if (!order || !window.confirm("¿Quitar esta foto? No se puede recuperar.")) return;
+    try {
+      const { error } = await sb.storage.from("ordenes-fotos").remove([path]); if (error) throw error;
+      if (order.foto_path === path) { const saved = await sb.from("ordenes").update({ foto_path: null }).eq("id", order.id); if (saved.error) throw saved.error; [...data.orders, ...data.trash, order].filter((x) => x.id === order.id).forEach((x) => { x.foto_path = null; }); }
+      notice("Foto quitada.");
+    } catch (error) { notice(`No se pudo quitar la foto: ${error.message || error}`, true); }
+    await showOrderPhotos(order);
+  }
+  // Cobrar en pesos una orden en dólares necesita la migración 20270101. Si todavía no se aplicó, la opción no aparece.
+  async function pesoPaymentsReady() {
+    if (pesoPaymentsReady.ok) return true;
+    const { error } = await sb.from("pagos").select("cobrado_ars").limit(1); return pesoPaymentsReady.ok = !error;
+  }
+  async function openPayment(orderId, balance) {
+    const order = data.orders.find(row => String(row.id) === String(orderId)) || data.currentOrder || { moneda: "ARS" }, usd = order.moneda === "USD", inArs = usd && await pesoPaymentsReady();
+    const body = `${inArs ? '<input type="hidden" name="modo" id="f-modo"><div class="segmented" role="group" aria-label="Cómo te pagaron"><button type="button" data-pay-mode="usd">En dólares</button><button type="button" data-pay-mode="ars">En pesos</button></div>' : ""}<div class="form-grid">${formField(usd ? "Importe (US$) *" : "Importe del pago *", "importe", balance, "number")}${inArs ? `${formField("Pesos recibidos ($) *", "pesos", "", "number")}${formField("Cotización usada ($) *", "cotizacion", getBlueRate() || "", "number")}` : ""}${selectField("Medio de pago", "medio", Rules.PAYMENT_METHODS, "Efectivo")}<p class="muted span-2" id="pay-hint"></p></div>`;
     openModal("Registrar pago", `ORDEN #${orderId}`, body, actionButtons("Cancelar", "Registrar pago"));
     $("#modal-form").dataset.action = "save-payment"; $("#modal-form").dataset.id = orderId;
+    $$("#modal-body input[type=number]").forEach((x) => { x.step = "any"; x.min = "0"; x.inputMode = "decimal"; });
+    const usual = `Saldo actual: ${orderMoney(balance, order)}. El pago queda asociado a la orden.`; $("#pay-hint").textContent = usual; if (!inArs) return;
+    const rate = $("#f-cotizacion"), pesosField = $("#f-pesos"); let typed = false;
+    const fill = () => { if (!typed) pesosField.value = Number(rate.value) > 0 ? Math.round(balance * Number(rate.value)) : ""; };
+    const hint = () => {
+      if ($("#f-modo").value !== "ars") { $("#pay-hint").textContent = usual; return; }
+      try { const paid = Rules.pesosToUsd(pesosField.value, rate.value, balance); $("#pay-hint").textContent = paid > balance + 0.0001 ? `Son ${formatUSD(paid)} y el saldo es ${formatUSD(balance)}.` : `Se descuentan ${formatUSD(paid)}. Queda un saldo de ${formatUSD(balance - paid)}. En Caja entran ${money(pesosField.value)}.`; }
+      catch (error) { $("#pay-hint").textContent = error.message; }
+    };
+    const setMode = (mode) => {
+      $("#f-modo").value = mode; $$("[data-pay-mode]").forEach((x) => x.setAttribute("aria-pressed", String(x.dataset.payMode === mode)));
+      $("#f-importe").closest(".field").hidden = mode === "ars"; [rate, pesosField].forEach((x) => { x.closest(".field").hidden = mode !== "ars"; }); fill(); hint();
+    };
+    pesosField.addEventListener("input", () => { typed = pesosField.value !== ""; hint(); }); rate.addEventListener("input", () => { fill(); hint(); });
+    $$("[data-pay-mode]").forEach((x) => x.addEventListener("click", () => setMode(x.dataset.payMode))); setMode("usd");
+  }
+  // Registra un pago una sola vez. "attempt" recuerda qué se mandó: si se cortó la conexión, primero revisa si ya quedó.
+  async function registerPayment(order, values, attempt) {
+    const inArs = values.modo === "ars", { data: payments, error: paymentReadError } = await sb.from("pagos").select("*").eq("orden_id", order.id);
+    if (paymentReadError) throw paymentReadError;
+    if (Rules.isVoid(order)) throw new Error("Una orden cancelada o no reparable no se cobra.");
+    const saved = !attempt.uncertain || !attempt.paymentIds ? null : inArs ? (payments || []).find((x) => attempt.key && x.clave_cobro === attempt.key && Number(x.cobrado_ars) === Number(values.pesos)) : Rules.findSavedPayment(payments, attempt.paymentIds, values);
+    const other = attempt.uncertain && attempt.paymentIds && !saved ? (payments || []).find((x) => !attempt.paymentIds.includes(x.id)) : null;
+    if (other) throw new Error(`Ya se registró un pago de ${orderMoney(other.importe, order)} en la orden #${order.id}. Cerrá y revisala antes de cobrar de nuevo.`);
+    attempt.paymentIds ||= (payments || []).map((x) => x.id);
+    if (saved) return true;
+    const currentBalance = Math.max(0, Math.round((Number(order.total) - (payments || []).reduce((sum, item) => sum + Number(item.importe || 0), 0)) * 100) / 100);
+    if (inArs) {
+      const payment = Rules.validatePayment({ medio: values.medio, importe: Rules.pesosToUsd(values.pesos, values.cotizacion, currentBalance) }, currentBalance);
+      const { error } = await sb.rpc("e30_registrar_pago_pesos", { p_orden_id: order.id, p_importe_usd: payment.importe, p_medio: payment.medio, p_pesos: Number(values.pesos), p_cotizacion: Number(values.cotizacion), p_clave: attempt.key ||= crypto.randomUUID() }); if (error) throw error;
+      return false;
+    }
+    const payment = Rules.validatePayment(values, currentBalance);
+    const { error } = await sb.rpc("e30_registrar_pago", { p_orden_id: order.id, p_importe: payment.importe, p_medio: payment.medio }); if (error) throw error;
+    return false;
+  }
+  // Un cobro del gremio se anota orden por orden. Si algo falla, al volver a tocar sigue con las que faltan.
+  async function registerGuildPayment(form, values) {
+    const attempt = data.attempt ||= {};
+    attempt.parts ||= Rules.splitPayment(form._guildOrders(), values.importe).map((x) => ({ ...x, medio: values.medio, attempt: {}, done: false }));
+    $$("#modal-body input,#modal-body select,#modal-body .segmented button").forEach((x) => { x.disabled = true; });
+    for (const part of attempt.parts.filter((x) => !x.done)) {
+      try { await registerPayment(part.order, { importe: part.importe, medio: part.medio }, part.attempt); part.done = true; }
+      catch (error) {
+        part.attempt.uncertain ||= Rules.isUncertain(error); const done = attempt.parts.filter((x) => x.done).length;
+        if (done) await refresh();
+        throw new Error(`Se anotaron ${done} de ${attempt.parts.length} equipos. ${part.attempt.uncertain ? "Se cortó la conexión en" : `${error.message} Fue en`} la orden #${part.order.id}. Volvé a tocar Registrar cobro: sigue con los que faltan y no repite los anotados.`);
+      }
+    }
+    return attempt.parts.length;
   }
   // Después de un corte, busca si la orden ya quedó guardada antes de volver a mandarla.
   async function findSavedOrder(payload) {
@@ -860,7 +1014,7 @@
     if (data.attempt?.uncertain && REPEATABLE_ACTIONS.includes(action) && !window.confirm("El intento anterior pudo haberse guardado aunque se cortó la conexión. ¿Ya revisaste que no esté y querés guardarlo de nuevo?")) return;
     data.busy = true;
     const fd = new FormData(form); const values = Object.fromEntries(fd.entries());
-    let createdSaleId = null; let partOrderId = null; let deliveredId = null;
+    let createdSaleId = null; let partOrderId = null; let deliveredId = null; let guildKey = null;
     try {
       if (action === "save-client") {
         const payload = Rules.validateClient(values);
@@ -950,20 +1104,11 @@
       } else if (action === "save-payment") {
         const order = data.orders.find((row) => String(row.id) === String(form.dataset.id));
         if (!order) throw new Error("No se encontró la orden.");
-        const { data: payments, error: paymentReadError } = await sb.from("pagos").select("id,importe,medio").eq("orden_id", order.id);
-        if (paymentReadError) throw paymentReadError;
-        if (Rules.isVoid(order)) throw new Error("Una orden cancelada o no reparable no se cobra.");
-        const attempt = data.attempt ||= {};
-        const saved = attempt.uncertain && attempt.paymentIds ? Rules.findSavedPayment(payments, attempt.paymentIds, values) : null;
-        const other = attempt.uncertain && attempt.paymentIds && !saved ? (payments || []).find((x) => !attempt.paymentIds.includes(x.id)) : null;
-        if (other) throw new Error(`Ya se registró un pago de ${orderMoney(other.importe, order)} en esta orden. Cerrá y revisala antes de cobrar de nuevo.`);
-        attempt.paymentIds ||= (payments || []).map((x) => x.id);
-        const currentBalance = Math.max(0, Number(order.total) - (payments || []).reduce((sum, item) => sum + Number(item.importe || 0), 0));
-        if (!saved) {
-        const payment = Rules.validatePayment(values, currentBalance);
-        const { error } = await sb.rpc("e30_registrar_pago", { p_orden_id: order.id, p_importe: payment.importe, p_medio: payment.medio }); if (error) throw error;
-        }
+        const saved = await registerPayment(order, values, data.attempt ||= {});
         notice(saved ? "El pago ya estaba registrado: no se duplicó." : "Pago registrado.");
+      } else if (action === "guild-payment") {
+        const count = await registerGuildPayment(form, values); guildKey = form.dataset.id;
+        notice(`Cobro registrado en ${count === 1 ? "1 orden" : `${count} órdenes`}.`);
       }
       closeModal(); await refresh();
       if (action === "create-order") {
@@ -972,6 +1117,7 @@
         }
       }
       if (partOrderId) await openOrder(partOrderId);
+      if (guildKey) openGuild(guildKey);
       if (deliveredId) openDeliveryMessage(deliveredId);
       if (action === "save-sale" && createdSaleId) printSaleTicket(createdSaleId);
     } catch (error) {
@@ -1570,14 +1716,15 @@
     document.addEventListener("keydown", (event) => {
       if($("#modal").open||event.defaultPrevented||event.ctrlKey||event.metaKey||event.altKey)return;
       const target=event.target;if(target&&(target.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)))return;
-      if(event.key==="F2"){event.preventDefault();$("#home-new-order").click();}
+      if(event.key==="/"&&!event.shiftKey){event.preventDefault();openSearch();}
+      else if(event.key==="F2"){event.preventDefault();$("#home-new-order").click();}
       else if(event.key==="F4"){event.preventDefault();const nav=document.querySelector('[data-view="precios"]');if(nav)nav.click();setTimeout(()=>$("#price-search")?.focus(),80);}
       else if(event.key==="F8"){event.preventDefault();const nav=document.querySelector('[data-view="clientes"]');if(nav)nav.click();setTimeout(()=>$("#client-search")?.focus(),80);}
       else if(event.key==="F9"){event.preventDefault();const nav=document.querySelector('[data-view="caja"]');if(nav)nav.click();setTimeout(()=>$("#cash-add")?.click(),80);}
-      else if(event.key==="?"||(event.key==="/"&&event.shiftKey)){event.preventDefault();notice("Atajos: F2 nueva orden · F4 buscar precios · F8 buscar clientes · F9 movimiento de caja. No funcionan mientras escribís.");}
+      else if(event.key==="?"||(event.key==="/"&&event.shiftKey)){event.preventDefault();notice("Atajos: / buscar en todo · F2 nueva orden · F4 buscar precios · F8 buscar clientes · F9 movimiento de caja. No funcionan mientras escribís.");}
     });
     document.addEventListener("click", (event) => {
-      const target = event.target.closest("[data-retry],[data-quick-state],[data-more-prices],[data-stock-move],[data-stock-edit],[data-claim-edit],[data-empty-add-price],[data-empty-bulk-price],[data-order],[data-client],[data-edit-client],[data-client-new-order],[data-edit-order],[data-open-order],[data-payment],[data-trash],[data-restore],[data-ticket],[data-edit-price],[data-toggle-price],[data-copy-price],[data-update-state],[data-costs],[data-add-photo],[data-sale-ticket], [data-whatsapp-order],[data-delivery-message],[data-ready-message],[data-add-part],[data-remove-part]");
+      const target = event.target.closest("[data-retry],[data-quick-state],[data-more-prices],[data-stock-move],[data-stock-edit],[data-claim-edit],[data-empty-add-price],[data-empty-bulk-price],[data-order],[data-client],[data-edit-client],[data-client-new-order],[data-edit-order],[data-open-order],[data-payment],[data-trash],[data-restore],[data-ticket],[data-edit-price],[data-toggle-price],[data-copy-price],[data-update-state],[data-costs],[data-add-photo],[data-sale-ticket], [data-whatsapp-order],[data-delivery-message],[data-ready-message],[data-add-part],[data-remove-part],[data-guild],[data-guild-pay],[data-remove-photo]");
       if (!target) return;
       if ("retry" in target.dataset) { data.failed.clear(); refresh(); }
       else if (target.dataset.quickState) openQuickStatePicker(target.dataset.quickState);
@@ -1609,7 +1756,10 @@
       else if (target.dataset.saleTicket) printSaleTicket(target.dataset.saleTicket);
       else if (target.dataset.updateState) updateOrderState(target.dataset.updateState);
       else if (target.dataset.costs) { const order=data.orders.find(x=>String(x.id)===target.dataset.costs)||data.currentOrder; if(order)openCostsForm(order); }
-      else if (target.dataset.addPhoto) addOrderPhoto(target.dataset.addPhoto);
+      else if (target.dataset.addPhoto) addOrderPhoto(target.dataset.addPhoto, target.dataset.moment);
+      else if (target.dataset.removePhoto) removeOrderPhoto(target.dataset.removePhoto);
+      else if (target.dataset.guildPay) openGuildPayment(target.dataset.guildPay);
+      else if (target.dataset.guild) openGuild(target.dataset.guild);
       else if (target.dataset.editPrice) openPriceForm(data.prices.find((row) => String(row.id) === target.dataset.editPrice));
       else if (target.dataset.copyPrice) { const price=data.prices.find((row)=>String(row.id)===target.dataset.copyPrice); if(price){const value=`${price.marca||""} ${price.modelo} · ${price.servicio}: ${money(getPriceArs(price)) + " (" + formatUSD(getPriceUsd(price)) + ")"}`.trim(); if(navigator.clipboard?.writeText){navigator.clipboard.writeText(value).then(()=>notice("Precio copiado."),()=>notice("No se pudo copiar el precio.",true));}else{notice("Tu navegador no permite copiar desde esta página.",true);}} }
       else if (target.dataset.togglePrice) togglePrice(target.dataset.togglePrice, target.dataset.active === "true");
@@ -1620,7 +1770,8 @@
     const queryOrders = () => { clearTimeout(data.queryTimer); data.queryTimer = setTimeout(async () => { try { await showOrders(); } catch (error) { notice(error.message, true); } }, 250); };
     $("#order-search").addEventListener("input", queryOrders); $("#branch-filter").addEventListener("change", () => renderOrders());
     $("#state-filter").addEventListener("change", () => renderOrders());
-    $("#client-search").addEventListener("input", (event) => renderClients(event.target.value));
+    $("#client-search").addEventListener("input", (event) => renderClients(event.target.value)); $("#global-open").addEventListener("click", openSearch);
+    $$("[data-client-tab]").forEach((x) => x.addEventListener("click", () => { renderClients.tab = x.dataset.clientTab; $("#client-search").value = ""; renderClients(); }));
     $("#price-search").addEventListener("focus", () => document.body.classList.add("price-searching"));
     $("#price-search").addEventListener("blur", () => document.body.classList.remove("price-searching"));
     $("#price-search").addEventListener("input", (event) => { renderPrices.limit = 80; renderPrices(event.target.value); }); $$("#view-precios .filter-chip").forEach((chip) => chip.addEventListener("click", () => { $$("#view-precios .filter-chip").forEach(x => x.classList.toggle("active", x === chip)); renderPrices.limit = 80; renderPrices($("#price-search").value); }));

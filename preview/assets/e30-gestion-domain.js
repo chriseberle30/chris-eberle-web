@@ -166,7 +166,66 @@
     });
     return { people: [...groups.values()].map((g) => ({ ...g, owed: sumMoney(g.rows, balance) })).sort((a, b) => new Date(a.since) - new Date(b.since)), inShop: owing.filter((x) => x.estado !== "Entregado") };
   }
+  // ---- Uso diario ----
+  // Busca en todo a la vez. Con solo números compara contra orden, teléfono e IMEI sin importar cómo estén escritos.
+  function searchAll(orders, clients, query) {
+    const text = plain(query).replace(/#/g, " ").trim(), digits = text.replace(/\D/g, ""), onlyDigits = Boolean(digits) && !/[^\d\s()+.-]/.test(text);
+    if (text.replace(/\s/g, "").length < 2 && !onlyDigits) return { orders: [], clients: [] };
+    const words = text.split(/\s+/).filter(Boolean);
+    const byDigits = (row) => onlyDigits && digits.length >= 4 && [row.telefono, row.clientes?.telefono, row.imei].some((x) => normalizedPhone(x).includes(digits));
+    const byWords = (values) => { const all = plain(values.filter(Boolean).join(" ")); return words.every((word) => all.includes(word)); };
+    const isId = (x) => onlyDigits && String(x.id) === digits;
+    return {
+      orders: orders.filter((x) => x.negocio === "i30" && (isId(x) || byDigits(x) || byWords([x.cliente, x.clientes?.nombre, x.gremio, x.marca, x.modelo, x.falla, x.imei])))
+        .sort((a, b) => isId(b) - isId(a) || Number(b.id) - Number(a.id)),
+      clients: clients.filter((x) => byDigits(x) || byWords([x.nombre, x.email])),
+    };
+  }
+  // Último día con garantía, o null si no corresponde.
+  function warrantyEnd(order) {
+    const days = order.garantia_dias == null ? 30 : Number(order.garantia_dias);
+    if (order.estado !== "Entregado" || !order.entregada || !(days > 0)) return null;
+    const from = new Date(order.entregada); return new Date(from.getFullYear(), from.getMonth(), from.getDate() + days);
+  }
+  function customerSummary(orders, now) {
+    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()), valid = orders.filter((x) => x.negocio === "i30" && !x.borrada), devices = new Map();
+    valid.forEach((x) => { const key = clean(x.imei) ? `i${plain(x.imei)}` : `m${plain(x.modelo)}`; if (!devices.has(key)) devices.set(key, { model: clean(x.modelo) || "Equipo", imei: clean(x.imei), orders: [] }); devices.get(key).orders.push(x); });
+    return {
+      devices: [...devices.values()], spent: sumMoney(valid.filter((x) => !isVoid(x)), paid), owed: sumMoney(valid, balance),
+      warranties: valid.map((order) => ({ order, until: warrantyEnd(order) })).filter((x) => x.until && x.until >= today).sort((a, b) => a.until - b.until),
+    };
+  }
+  const oldestFirst = (a, b) => new Date(deliveredAt(a)) - new Date(deliveredAt(b)) || Number(a.id) - Number(b.id);
+  function guildAccounts(orders) {
+    const groups = new Map();
+    orders.filter((x) => x.negocio === "i30" && x.tipo === "Gremio").forEach((x) => {
+      const name = clean(x.gremio || x.cliente) || "Sin nombre", key = plain(name).replace(/\s+/g, " ");
+      if (!groups.has(key)) groups.set(key, { key, name, rows: [] }); groups.get(key).rows.push(x);
+    });
+    return [...groups.values()].map((g) => {
+      const owing = g.rows.filter((x) => balance(x) > 0).sort(oldestFirst), delivered = owing.filter((x) => x.estado === "Entregado");
+      return { ...g, owing, delivered, owed: sumMoney(delivered, balance), inShop: sumMoney(owing.filter((x) => x.estado !== "Entregado"), balance), since: delivered.length ? deliveredAt(delivered[0]) : null };
+    }).sort((a, b) => b.delivered.length - a.delivered.length || a.name.localeCompare(b.name, "es"));
+  }
+  // Un cobro para varios equipos: salda primero el más viejo. Nunca mezcla monedas ni deja plata sin asignar.
+  function splitPayment(orders, value) {
+    if (!orders.length) throw new Error("Elegí al menos un equipo.");
+    if (new Set(orders.map((x) => x.moneda || "ARS")).size > 1) throw new Error("Cobrá los equipos en pesos y en dólares por separado.");
+    const cents = (x) => Math.round(amount(x) * 100); let left = cents(value);
+    if (!(left > 0)) throw new Error("El pago debe ser mayor que cero.");
+    if (left > orders.reduce((sum, x) => sum + cents(balance(x)), 0)) throw new Error("El pago supera lo que deben los equipos elegidos.");
+    return [...orders].sort(oldestFirst).map((order) => { const part = Math.min(left, cents(balance(order))); left -= part; return { order, importe: part / 100 }; }).filter((x) => x.importe > 0);
+  }
+  // Pesos recibidos por una orden en dólares. Si con el redondeo queda un centavo, salda la orden.
+  function pesosToUsd(pesos, rate, due) {
+    const ars = amount(pesos), price = amount(rate);
+    if (!(ars > 0)) throw new Error("Ingresá cuántos pesos recibiste.");
+    if (!(price > 0)) throw new Error("Ingresá la cotización que usaste.");
+    const usd = Math.round(ars / price * 100) / 100;
+    if (!(usd > 0)) throw new Error("El importe es menor a un centavo de dólar.");
+    return Math.abs(usd - due) <= 0.0101 ? due : usd;
+  }
   function searchText(row) { return [row.id, row.nombre, row.cliente, row.telefono, row.modelo, row.falla, row.gremio].filter(Boolean).join(" ").toLocaleLowerCase("es-AR"); }
-  return { BRANCHES, ORDER_STATES, PAYMENT_METHODS, validateClient, validateOrder, validatePayment, paid, balance, isVoid, mergeSettings, isUncertain, findSavedPayment, MESSAGE_VARIABLES, DEFAULT_MESSAGES, unknownVariables, fillMessage, JOB_TYPES, jobTypes, warrantyFor, sumMoney, toPesos, orderProfit, isPartPurchase, fixedCostOf, fixedCostsBetween, financeReport, periodRange, groupProfit, debtors, deliveredAt, searchText, normalizedPhone };
+  return { BRANCHES, ORDER_STATES, PAYMENT_METHODS, validateClient, validateOrder, validatePayment, paid, balance, isVoid, mergeSettings, isUncertain, findSavedPayment, MESSAGE_VARIABLES, DEFAULT_MESSAGES, unknownVariables, fillMessage, JOB_TYPES, jobTypes, warrantyFor, sumMoney, toPesos, orderProfit, isPartPurchase, fixedCostOf, fixedCostsBetween, financeReport, periodRange, groupProfit, debtors, deliveredAt, searchAll, warrantyEnd, customerSummary, guildAccounts, splitPayment, pesosToUsd, searchText, normalizedPhone };
 });
 

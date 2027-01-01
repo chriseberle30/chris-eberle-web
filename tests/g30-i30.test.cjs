@@ -84,6 +84,42 @@ test("el Excel del cierre es un zip válido y no ejecuta fórmulas", () => {
   assert.match(text, /<v>46385<\/v>/);
 });
 
+test("el buscador general encuentra por cliente, teléfono, modelo, IMEI y número", () => {
+  const orders = [
+    job(106, { cliente: "José Pérez", telefono: "11 5555-1234", imei: "350000000001060", modelo: "iPhone 13" }),
+    job(1060, { cliente: "Mía", telefono: "1144440000", modelo: "iPhone 11" }), job(9, { negocio: "E30", cliente: "José Pérez" }),
+  ];
+  const clients = [{ id: "a", nombre: "José Pérez", telefono: "1155551234" }], find = (q) => Rules.searchAll(orders, clients, q).orders.map((x) => x.id);
+  assert.deepEqual(find("#106"), [106]); assert.deepEqual(find("perez 13"), [106]); assert.deepEqual(find("5555 1234"), [106]);
+  assert.deepEqual(find("(11) 5555-1234"), [106]); assert.deepEqual(find("0001060"), [106]); assert.deepEqual(find("iphone"), [1060, 106]);
+  assert.deepEqual(find("zzz"), []); assert.deepEqual(find(" "), []); assert.equal(Rules.searchAll(orders, clients, "1155551234").clients.length, 1);
+});
+
+test("historial del cliente: equipos, gastado y garantías vigentes", () => {
+  const s = Rules.customerSummary([
+    job(1, { imei: "35", entregada: on(20), garantia_dias: 9, total: 100, pagos: [{ importe: 60 }] }), job(2, { imei: "35", entregada: on(1), garantia_dias: 5, total: 50, pagos: [{ importe: 50 }] }),
+    job(3, { modelo: "iPhone 11", entregada: on(28), garantia_dias: 0 }), job(4, { estado: "Cancelado", entregada: on(28), total: 900, pagos: [{ importe: 900 }] }),
+    job(5, { negocio: "E30", entregada: on(28), total: 900, pagos: [{ importe: 900 }] }), job(6, { moneda: "USD", entregada: on(28), total: 20, pagos: [{ importe: 20 }] }),
+  ], new Date(2026, 11, 29, 20));
+  assert.deepEqual(s.spent, { ars: 110, usd: 20 }); assert.deepEqual(s.owed, { ars: 40, usd: 0 });
+  assert.deepEqual(s.warranties.map((x) => x.order.id), [1, 6]); assert.deepEqual(s.devices.map((x) => [x.model, x.orders.length]), [["iPhone 13", 2], ["iPhone 11", 1], ["iPhone 13", 2]]);
+});
+
+test("cuenta del gremio: un cobro salda del equipo más viejo al más nuevo", () => {
+  const guild = { tipo: "Gremio", gremio: "Taller Sur" };
+  const orders = [job(3, { ...guild, total: 100, entregada: on(9) }), job(1, { ...guild, gremio: "taller  sur", total: 50.5, entregada: on(3), pagos: [{ importe: 20 }] }), job(2, { ...guild, total: 10, moneda: "USD" }), job(4, { ...guild, total: 70, estado: "Listo" }), job(5, { ...guild, total: 70, estado: "Cancelado" })];
+  const [account, ...others] = Rules.guildAccounts(orders);
+  assert.equal(others.length, 0); assert.deepEqual(account.owed, { ars: 130.5, usd: 10 }); assert.deepEqual(account.inShop, { ars: 70, usd: 0 }); assert.equal(account.since, on(3));
+  const split = (value, list = [orders[0], orders[1]]) => Rules.splitPayment(list, value).map((x) => [x.order.id, x.importe]);
+  assert.deepEqual(split(130.5), [[1, 30.5], [3, 100]]); assert.deepEqual(split(40), [[1, 30.5], [3, 9.5]]); assert.deepEqual(split(30), [[1, 30]]);
+  assert.throws(() => split(131), /supera/); assert.throws(() => split(0), /mayor que cero/); assert.throws(() => split(5, []), /al menos/); assert.throws(() => split(5, [orders[0], orders[2]]), /por separado/);
+});
+
+test("pesos recibidos por una orden en dólares", () => {
+  assert.equal(Rules.pesosToUsd(90000, 1500, 100), 60); assert.equal(Rules.pesosToUsd(50000, 1515, 33.01), 33.01);
+  assert.throws(() => Rules.pesosToUsd(0, 1500, 100), /pesos/); assert.throws(() => Rules.pesosToUsd(1000, 0, 100), /cotización/);
+});
+
 test("i30 es la única sucursal operativa", () => {
   assert.deepEqual(Rules.BRANCHES, ["i30"]);
   assert.throws(() => Rules.validateOrder({ negocio: "E30", modelo: "iPhone", falla: "Prueba", total: 10 }));

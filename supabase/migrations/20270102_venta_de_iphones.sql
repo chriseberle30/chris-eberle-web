@@ -1,4 +1,4 @@
--- NO APLICADA. Se aplica recién con el OK del dueño.
+-- APLICADA en producción el 2027-01-01, con OK del dueño.
 --
 -- Para qué sirve: sección iPhones. Equipos para vender, su venta con garantía, cobros y equipos tomados en parte de pago.
 -- Qué agrega: dos tablas nuevas (equipos y equipo_pagos), una columna vacía en caja_movimientos y seis funciones.

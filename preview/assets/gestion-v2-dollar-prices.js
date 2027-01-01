@@ -855,6 +855,20 @@
   const decimalFields = () => $$("#modal-body input[type=number]").forEach((x) => { x.step = "any"; x.min = "0"; x.inputMode = "decimal"; });
   const modelList = () => `<datalist id="phone-models">${[...new Set([...iphoneModels().values()])].map((x) => `<option value="${esc(/^iphone/i.test(x) ? x : `iPhone ${x}`)}"></option>`).join("")}</datalist>`;
   const phoneModel = (value) => { const tidy = tidyModel(value); if (!iphoneKey(value)) return tidy; const name = tidy.replace(/^iphone\s*/i, "").replace(/\b(pro|max|plus|air)\b/gi, (x) => x[0].toUpperCase() + x.slice(1).toLowerCase()).replace(/^(xr|xs|x)\b/i, (x) => x.toUpperCase()); return `iPhone ${name}`; };
+  // Colores y capacidades de fábrica como botones: se toca uno o se escribe otro.
+  function bindPhoneOptions(modelId, fieldId, label, optionsFor) {
+    const model = $(`#${modelId}`), field = $(`#${fieldId}`), same = (one, two) => fold(one).replace(/\s/g, "") === fold(two).replace(/\s/g, ""), box = document.createElement("div"); let picked = "", shown = null; box.className = "fault-quick-picks"; box.setAttribute("role", "group"); box.setAttribute("aria-label", label); field.after(box);
+    const mark = () => $$("button", box).forEach((x) => { const on = same(x.textContent, field.value); x.classList.toggle("selected", on); x.setAttribute("aria-pressed", String(on)); });
+    const show = () => {
+      // Sin cambios no se redibuja: al salir de Modelo tocando un botón, ese toque se perdería.
+      const options = optionsFor(model.value); if (options.join() === shown) return; shown = options.join();
+      // Si cambia el modelo, no queda elegido algo que ese modelo no tiene. Lo escrito a mano se respeta.
+      if (picked && options.length && field.value === picked && !options.includes(picked)) field.value = picked = "";
+      box.hidden = !options.length; box.innerHTML = options.map((x) => `<button type="button" class="fault-chip">${esc(x)}</button>`).join(""); mark();
+    };
+    box.addEventListener("click", (event) => { const button = event.target.closest("button"); if (!button) return; picked = field.value = same(field.value, button.textContent) ? "" : button.textContent; data.modalDirty = true; mark(); });
+    model.addEventListener("input", show); model.addEventListener("change", show); field.addEventListener("input", mark); show();
+  }
   function openPhoneForm(phone = null) {
     const x = phone || {}, taken = x.origen === "Parte de pago";
     openModal(phone ? "Editar iPhone" : "Cargar iPhone", "IPHONES", `<div class="form-grid">${formField("Modelo *", "modelo", x.modelo || "")}${formField("Capacidad", "capacidad", x.capacidad || "")}${formField("Color", "color", x.color || "")}${selectField("Estado", "condicion", ["Usado", "Nuevo"], x.condicion || "Usado")}${formField("Batería (%)", "bateria", x.bateria ?? "", "number")}${formField("IMEI", "imei", x.imei || "")}
@@ -862,7 +876,7 @@
       <div class="field span-2"><label for="f-detalles">Detalles que puede ver el cliente</label><textarea id="f-detalles" name="detalles" placeholder="Ej. marca leve en el borde, con caja y cable">${esc(x.detalles || "")}</textarea></div><div class="field span-2"><label for="f-notas">Notas internas</label><textarea id="f-notas" name="notas">${esc(x.notas || "")}</textarea></div>
       ${phone ? "" : `<label class="check-row span-2"><input type="checkbox" name="en_caja" id="f-en_caja" checked><span><b>Anotar la compra en Caja</b><small>Destildalo si ya lo tenías o si ya anotaste esa salida.</small></span></label>${selectField("¿Cómo lo pagaste?", "medio", Rules.PAYMENT_METHODS, "Efectivo", "span-2")}`}</div>${modelList()}`, actionButtons());
     const form = $("#modal-form"); form.dataset.action = "save-phone"; form.dataset.id = phone?.id || ""; decimalFields();
-    $("#f-modelo").setAttribute("list", "phone-models"); $("#f-capacidad").placeholder = "Ej. 128 GB"; $("#f-bateria").inputMode = $("#f-imei").inputMode = "numeric";
+    $("#f-modelo").setAttribute("list", "phone-models"); bindPhoneOptions("f-modelo", "f-capacidad", "Capacidades de fábrica", Rules.phoneStorage); bindPhoneOptions("f-modelo", "f-color", "Colores de fábrica", Rules.phoneColors); $("#f-capacidad").placeholder = "Ej. 128 GB"; $("#f-bateria").inputMode = $("#f-imei").inputMode = "numeric";
     if (taken) { $("#f-costo").readOnly = true; $("#f-costo_moneda").closest(".field").hidden = true; }
     $("#f-en_caja")?.addEventListener("change", (event) => { $("#f-medio").closest(".field").hidden = !event.target.checked; });
   }
@@ -888,7 +902,7 @@
       <label class="check-row"><input type="checkbox" name="toma" id="f-toma"><span><b>Tomás un equipo en parte de pago</b><small>Entra solo a tu lista, con ese valor como costo.</small></span></label>
       <div id="phone-taken" class="form-grid" hidden>${formField("Modelo *", "toma_modelo")}${formField("Lo tomás en *", "toma_valor", "", "number")}${formField("Capacidad", "toma_capacidad")}${formField("Color", "toma_color")}${formField("Batería (%)", "toma_bateria", "", "number")}${formField("IMEI", "toma_imei")}</div>
       <h3 class="section-title">Cobro</h3><div class="form-grid">${phonePayFields(phone.precio_moneda, getBlueRate())}</div>${modelList()}`, actionButtons("Cancelar", "Registrar venta"));
-    const form = $("#modal-form"); form.dataset.action = "sell-phone"; form.dataset.id = id; decimalFields(); $("#f-toma_modelo").setAttribute("list", "phone-models");
+    const form = $("#modal-form"); form.dataset.action = "sell-phone"; form.dataset.id = id; decimalFields(); $("#f-toma_modelo").setAttribute("list", "phone-models"); bindPhoneOptions("f-toma_modelo", "f-toma_capacidad", "Capacidades de fábrica", Rules.phoneStorage); bindPhoneOptions("f-toma_modelo", "f-toma_color", "Colores de fábrica", Rules.phoneColors);
     const state = () => ({ currency: $("#f-moneda").value, due: Math.max(0, Math.round((Number($("#f-precio").value) - ($("#f-toma").checked ? Number($("#f-toma_valor").value) : 0)) * 100) / 100) });
     const reset = bindPhonePay(state, () => phone.costo_moneda !== $("#f-moneda").value);
     ["f-precio", "f-toma_valor"].forEach((x) => $(`#${x}`).addEventListener("input", reset));

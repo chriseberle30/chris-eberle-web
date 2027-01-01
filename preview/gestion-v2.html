@@ -31,9 +31,9 @@
     }
     function ready() { return new Promise(function (resolve) { if (document.readyState !== "loading") resolve(); else document.addEventListener("DOMContentLoaded", resolve); }); }
     ready().then(function () { return library(0); })
-      .then(function () { return load("assets/e30-gestion-domain.js?v=i30-7"); })
+      .then(function () { return load("assets/e30-gestion-domain.js?v=i30-8"); })
       .then(function () { return load("assets/gestion-v2-xlsx.js?v=1"); })
-      .then(function () { return load("assets/gestion-v2-dollar-prices.js?v=23"); })
+      .then(function () { return load("assets/gestion-v2-dollar-prices.js?v=24"); })
       .catch(function () {
         var text = document.querySelector("#loading-screen p"); if (!text) return;
         text.textContent = "No se pudo cargar el sistema. Revisá internet y volvé a intentar. ";

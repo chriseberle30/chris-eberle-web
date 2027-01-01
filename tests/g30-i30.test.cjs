@@ -304,3 +304,14 @@ test("iPhone: valida los datos y la lista para clientes no muestra costo, IMEI n
   assert.match(text, /──/); assert.doesNotMatch(text, /300|3500|INTERNO/);
   assert.equal(Rules.searchPhones([soldPhone()], "000011").length, 1); assert.equal(Rules.searchPhones([soldPhone()], "13 azul").length, 1);
 });
+test("iPhone: colores de fábrica según el modelo, desde el 11", () => {
+  assert.deepEqual(Rules.phoneColors("iPhone 15 Pro Max"), Rules.phoneColors("15pm")); assert.ok(Rules.phoneColors("13").includes("Medianoche")); assert.ok(Rules.phoneColors("iPhone 13 Pro 128 GB").includes("Azul sierra"));
+  ["11", "11 Pro", "12 mini", "14 Plus", "16e", "17", "iPhone Air", "18 Pro"].forEach((x) => assert.ok(Rules.phoneColors(x).length, x));
+  ["iPhone X", "iPhone 8", "Samsung A54", "", "constructor"].forEach((x) => assert.deepEqual(Rules.phoneColors(x), [], x));
+});
+test("iPhone: capacidades de fábrica según el modelo", () => {
+  assert.deepEqual(Rules.phoneStorage("iPhone 11 Pro"), ["64 GB", "256 GB", "512 GB"]); assert.deepEqual(Rules.phoneStorage("15 pro max"), ["256 GB", "512 GB", "1 TB"]);
+  assert.ok(Rules.phoneStorage("17 Pro Max").includes("2 TB")); assert.ok(!Rules.phoneStorage("17 Pro").includes("2 TB")); assert.deepEqual(Rules.phoneStorage("iPhone X"), []);
+  ["11", "11 Pro", "11 Pro Max", "SE 2020", "SE 2022", "12", "12 mini", "12 Pro", "12 Pro Max", "13", "13 mini", "13 Pro", "13 Pro Max", "14", "14 Plus", "14 Pro", "14 Pro Max", "15", "15 Plus", "15 Pro", "15 Pro Max", "16", "16 Plus", "16 Pro", "16 Pro Max", "16e", "17", "17 Pro", "17 Pro Max", "17e", "Air", "18 Pro", "18 Pro Max"]
+    .forEach((x) => assert.ok(Rules.phoneStorage(x).length && Rules.phoneColors(x).length, x));
+});

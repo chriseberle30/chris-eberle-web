@@ -47,8 +47,22 @@
     return { importe, medio };
   }
   function paid(order) { return (order.pagos || []).reduce((sum, item) => sum + (Number(item.importe) || 0), 0); }
-  function balance(order) { return Math.max(0, (Number(order.total) || 0) - paid(order)); }
+  // Canceladas y no reparables no se cobran: nunca tienen saldo pendiente.
+  function isVoid(order) { return ["Cancelado", "No reparable"].includes(order?.estado); }
+  function balance(order) { return isVoid(order) ? 0 : Math.max(0, (Number(order.total) || 0) - paid(order)); }
+  // Parte de lo último guardado en la nube y aplica solo lo que se cambió en este formulario.
+  function mergeSettings(saved, before, after) {
+    const merged = { ...(saved || {}) };
+    Object.keys(after).forEach((key) => { if (String(after[key] ?? "") !== String(before?.[key] ?? "")) merged[key] = after[key]; });
+    return merged;
+  }
+  // Sin respuesta del servidor no se sabe si guardó o no.
+  function isUncertain(error) { return /failed to fetch|load failed|networkerror|network request failed|network connection|timed? ?out|aborted|gateway/i.test(String(error?.message || error || "")); }
+  function findSavedPayment(rows, knownIds, payment) {
+    const known = new Set((knownIds || []).map(String));
+    return (rows || []).find((row) => !known.has(String(row.id)) && amount(row.importe) === amount(payment.importe) && row.medio === payment.medio) || null;
+  }
   function searchText(row) { return [row.id, row.nombre, row.cliente, row.telefono, row.modelo, row.falla, row.gremio].filter(Boolean).join(" ").toLocaleLowerCase("es-AR"); }
-  return { BRANCHES, ORDER_STATES, PAYMENT_METHODS, validateClient, validateOrder, validatePayment, paid, balance, searchText, normalizedPhone };
+  return { BRANCHES, ORDER_STATES, PAYMENT_METHODS, validateClient, validateOrder, validatePayment, paid, balance, isVoid, mergeSettings, isUncertain, findSavedPayment, searchText, normalizedPhone };
 });
 

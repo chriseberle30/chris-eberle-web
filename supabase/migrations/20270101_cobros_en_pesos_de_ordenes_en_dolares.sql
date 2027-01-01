@@ -1,4 +1,4 @@
--- NO APLICADA. Revisar y ejecutar a mano en Supabase cuando se quiera activar.
+-- APLICADA en producción el 2027-01-01, con OK del dueño.
 --
 -- Para qué sirve: en una orden en dólares, registrar que el cliente pagó en pesos y a qué cotización.
 --   El pago sigue en dólares en la orden, así el saldo cierra. En Caja entran los pesos recibidos.

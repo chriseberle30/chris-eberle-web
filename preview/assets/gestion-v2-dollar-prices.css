@@ -229,6 +229,12 @@ button.client-card{width:100%;color:inherit;font:inherit;text-align:left}
 .stock-row :is(.stock-quantity,.stock-prices){flex:0 0 130px}
 .stock-row .stock-low-pill{order:-1}
 .stock-row .stock-product{order:-2}
+.phone-open{padding:0;border:0;background:none;text-align:left}
+.phone-open:hover b{color:var(--link)}
+.phone-tabs{margin:0}
+#phones-copy{margin-left:auto}
+#phones-copy:not([hidden])+.button{margin-left:0}
+#phone-clients,.section-title+.form-grid{margin-top:8px}
 
 /* 11 · Reportes ------------------------------------------------------------ */
 .report-nav{display:flex;align-items:center;justify-content:center;gap:16px;margin-bottom:var(--gap)}

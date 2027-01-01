@@ -301,8 +301,8 @@
   }
   function openReadyMessage(orderId) {
     const order = data.orders.find((x) => String(x.id) === String(orderId)); if (!order) return;
-    const due = Rules.balance(order), phone = whatsappPhone(order), address = data.settings.i30Address; const guild = order.tipo === "Gremio"; const name = guild ? orderPerson(order) : String(orderPerson(order)).trim().split(/\s+/)[0];
-    const message = [`Hola${name ? " " + name : ""}, tu ${order.modelo || "equipo"} ya está listo para retirar.`, due > 0 ? `Saldo a pagar: ${orderMoney(due, order)}` : "", address ? `Te esperamos en ${address}.` : "", `¿Cuándo pasás?\nOrden #${order.id}`].filter(Boolean).join("\n\n");
+    const phone = whatsappPhone(order);
+    const message = Rules.fillMessage(messageTemplate("listo"), messageValues(order, "listo"));
     openModal("Avisar que está listo", `ORDEN #${order.id} · ${esc(order.modelo || "")}`, `${phone ? "" : '<p class="muted">Esta orden no tiene teléfono: en WhatsApp vas a elegir a quién mandárselo.</p>'}<div class="field"><label for="ready-text">Podés cambiarlo antes de mandarlo</label><textarea id="ready-text" class="delivery-text">${esc(message)}</textarea></div>`,
       '<button class="button" type="button" data-close>Ahora no</button><button class="button primary" type="button" id="ready-send">Enviar por WhatsApp</button>');
     $("#ready-send").addEventListener("click", () => { window.open(`https://wa.me/${phone}?text=${encodeURIComponent($("#ready-text").value)}`, "_blank", "noopener"); closeModal(); });
@@ -345,21 +345,23 @@
     if (phone.startsWith("54") && !phone.startsWith("549")) return "549" + phone.slice(2);
     return phone;
   }
-  function deliveryMessage(order) {
-    const guild = order.tipo === "Gremio"; const link = data.settings.i30Review;
-    const name = guild ? String(order.gremio || order.cliente || "").trim() : String(order.clientes?.nombre || order.cliente || "").trim().split(/\s+/)[0];
+  const messageTemplate = (kind, settings = data.settings) => settings[kind === "listo" ? "messageReady" : "messageDelivery"] || Rules.DEFAULT_MESSAGES[kind];
+  function trackingUrl(order) { if (!order.tracking_token) return ""; const url = new URL("seguimiento.html", location.href); url.searchParams.set("t", order.tracking_token); return url.href; }
+  // Lo único que puede entrar en un mensaje. Costos, notas internas y códigos no están disponibles a propósito.
+  function messageValues(order, kind, settings = data.settings) {
+    const guild = order.tipo === "Gremio"; const due = Rules.balance(order);
     const days = order.garantia_dias == null ? 30 : Number(order.garantia_dias);
     const from = new Date(order.entregada || Date.now()); const until = new Date(from.getFullYear(), from.getMonth(), from.getDate() + days);
-    const day = (value) => value.toLocaleDateString("es-AR", { day: "2-digit", month: "2-digit", year: "numeric" });
-    // En el mensaje va la versión corta con las mismas exclusiones; el texto completo queda en el comprobante.
-    const terms = !order.garantia_condiciones || order.garantia_condiciones === DEFAULT_WARRANTY_TERMS ? "No cubre golpes, humedad ni si lo abre otro técnico." : order.garantia_condiciones;
-    return [
-      `Hola${name ? " " + name : ""}, ¡gracias por confiar en i30!`,
-      days > 0 ? `Tu ${order.modelo || "equipo"} tiene garantía hasta el ${day(until)}. ${terms}` : "",
-      !guild && link ? `¿Nos dejás tu opinión en Google? Es un minuto y nos ayuda mucho:\n${link}` : "",
-      `Cualquier cosa, escribinos por acá.\nOrden #${order.id}`,
-    ].filter(Boolean).join("\n\n");
+    return {
+      cliente: guild ? orderPerson(order) : String(orderPerson(order)).trim().split(/\s+/)[0], equipo: order.modelo || "equipo", orden: order.id,
+      saldo: due > 0 ? orderMoney(due, order) : "", direccion: settings.i30Address || "", horario: settings.i30Hours || "",
+      garantia: days > 0 ? until.toLocaleDateString("es-AR", { day: "2-digit", month: "2-digit", year: "numeric" }) : "",
+      // En el mensaje va la versión corta con las mismas exclusiones; el texto completo queda en el comprobante.
+      condiciones: days <= 0 ? "" : !order.garantia_condiciones || order.garantia_condiciones === DEFAULT_WARRANTY_TERMS ? "No cubre golpes, humedad ni si lo abre otro técnico." : order.garantia_condiciones,
+      link: kind === "listo" ? trackingUrl(order) : guild ? "" : settings.i30Review || "",
+    };
   }
+  const deliveryMessage = (order) => Rules.fillMessage(messageTemplate("entrega"), messageValues(order, "entrega"));
   function openDeliveryMessage(orderId) {
     const order = data.orders.find((x) => String(x.id) === String(orderId)) || (String(data.currentOrder?.id) === String(orderId) ? data.currentOrder : null); if (!order) return;
     const due = Rules.balance(order); const phone = whatsappPhone(order);
@@ -373,7 +375,6 @@
     if (!options.includes(choice)) options.push(choice);
     return selectField("Garantía (días)", "garantia_dias", options, choice);
   }
-  function defaultWarranty() { const days = data.settings.warrantyDays; return days == null || days === "" || !Number.isFinite(Number(days)) ? 30 : Number(days); }
   function formatPhone(value) {
     const digits = String(value || "").replace(/\D/g, "");
     if (!digits) return "";
@@ -413,7 +414,7 @@
   }
   function renderPrices(search = "") {
     const words = search.toLocaleLowerCase("es-AR").split(/\s+/).filter(Boolean);
-    const category = (document.querySelector(".filter-chip.active")?.dataset.priceCategory || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+    const category = (document.querySelector("#view-precios .filter-chip.active")?.dataset.priceCategory || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "");
     const collator = new Intl.Collator("es-AR", { numeric: true, sensitivity: "base" });
     const rows = data.prices.filter((price) => {
       const haystack = `${price.marca || ""} ${price.modelo || ""} ${price.servicio || ""}`.toLocaleLowerCase("es-AR").normalize("NFD").replace(/[\u0300-\u036f]/g, "");
@@ -461,6 +462,8 @@
     renderOrders(); renderClients($("#client-search").value); renderDashboard(); renderPrices($("#price-search").value); renderTrash(); renderCash(); renderStock($("#stock-search").value); renderSales(); renderClaims(); renderReports();
   }
   function setView(view) {
+    if (data.view === "configuracion" && view !== "configuracion" && !confirmLeaveSettings()) return;
+    if (view === "configuracion" && data.view !== view) showSettingsSection(data.settingsSection || "negocio");
     data.view = view;
     $$(".view").forEach((section) => { section.hidden = section.id !== `view-${view}`; });
     $$('[data-view]').forEach((button) => button.classList.toggle("active", button.dataset.view === view));
@@ -477,20 +480,57 @@
     $("#modal-form").dataset.action = "save-client"; $("#modal-form").dataset.id = client?.id || "";
   }
   function getE30Settings(){try{return JSON.parse(localStorage.getItem("gestion30_settings")||localStorage.getItem("e30_settings")||"{}")}catch(e){return {}}}
-  function applySettingsToForm(){const s=data.settings;for(const [id,key] of [["cfg-i30-name","i30Name"],["cfg-i30-address","i30Address"],["cfg-i30-phone","i30Phone"],["cfg-i30-social","i30Social"],["cfg-i30-review","i30Review"],["cfg-warranty-days","warrantyDays"],["cfg-warranty-terms","warrantyTerms"],["cfg-currency-mode","currencyMode"],["cfg-rate-source","rateSource"],["cfg-manual-rate","manualRate"],["cfg-theme","theme"]])if(s[key]!=null)$("#"+id).value=s[key];$("#cfg-rate-source").value=s.rateSource||"blue";$("#cfg-currency-mode").value=s.currencyMode||"USD";$("#cfg-theme").value=s.theme||"light";$("#cfg-manual-rate-wrap").hidden=$("#cfg-rate-source").value!=="manual";data.settingsForm=readSettingsForm();renderRateSource();}
-  function applyTheme(){const dark=data.settings.theme==="dark";document.body.classList.toggle("theme-dark",dark);$("#theme-toggle").textContent=dark?"Activar modo claro":"Activar modo noche";}
-  // El modo noche se guarda al tocarlo, sin arrastrar otros cambios del formulario que no se hayan guardado.
-  async function toggleTheme() {
-    const theme = data.settings.theme === "dark" ? "light" : "dark";
-    data.settings = { ...data.settings, theme }; localStorage.setItem("gestion30_settings", JSON.stringify(data.settings));
-    $("#cfg-theme").value = theme; data.settingsForm = { ...data.settingsForm, theme }; applyTheme();
-    try { await storeSettings((saved) => ({ ...saved, theme })); } catch (error) { notice("El modo cambió en este equipo, pero no se pudo guardar en la nube.", true); }
+  const SETTING_FIELDS = { "cfg-i30-name": "i30Name", "cfg-i30-address": "i30Address", "cfg-i30-phone": "i30Phone", "cfg-i30-social": "i30Social", "cfg-i30-hours": "i30Hours", "cfg-i30-review": "i30Review", "cfg-warranty-days": "warrantyDays", "cfg-warranty-terms": "warrantyTerms", "cfg-currency-mode": "currencyMode", "cfg-rate-source": "rateSource", "cfg-manual-rate": "manualRate", "cfg-message-ready": "messageReady", "cfg-message-delivery": "messageDelivery", ...Object.fromEntries(Rules.JOB_TYPES.map((x) => [`cfg-warranty-${x.key}`, `warranty_${x.key}`])) };
+  const SETTING_DEFAULTS = { rateSource: "blue", currencyMode: "USD", messageReady: Rules.DEFAULT_MESSAGES.listo, messageDelivery: Rules.DEFAULT_MESSAGES.entrega };
+  function applySettingsToForm() {
+    Object.entries(SETTING_FIELDS).forEach(([id, key]) => { const field = $("#" + id); field.value = data.settings[key] || data.settings[key] === 0 ? data.settings[key] : SETTING_DEFAULTS[key] ?? (data.settings[key] === "" ? "" : field.defaultValue ?? ""); });
+    $("#cfg-theme").value = data.settings.theme || "light"; $("#cfg-manual-rate-wrap").hidden = $("#cfg-rate-source").value !== "manual";
+    data.settingsForm = readSettingsForm(); renderRateSource(); renderSettingsExtras(); markSettingsDirty();
   }
-  async function loadCloudSettings(){const {data:sessionData}=await sb.auth.getSession();const user=sessionData?.session?.user;if(!user)return;const {data:row,error}=await sb.from("business_settings").select("settings").eq("owner_id",user.id).maybeSingle();if(error){notice("No se pudieron sincronizar preferencias: "+error.message,true);return;}if(row?.settings){data.settings=row.settings;}else{data.settings={...getE30Settings(),currencyMode:"USD",rateSource:"blue",theme:"light"};const {error:seedError}=await sb.from("business_settings").upsert({owner_id:user.id,settings:data.settings,updated_at:new Date().toISOString()},{onConflict:"owner_id"});if(seedError){notice("No se pudieron migrar las preferencias de este dispositivo: "+seedError.message,true);return;}}localStorage.setItem("gestion30_settings",JSON.stringify(data.settings));applySettingsToForm();applyTheme();renderPrices($("#price-search")?.value||"");renderHomePriceSearch($("#home-price-search")?.value||"");}
+  function applyTheme() { document.body.classList.toggle("theme-dark", data.settings.theme === "dark"); }
+  const settingsDirty = () => Boolean(data.settingsForm) && JSON.stringify(readSettingsForm()) !== JSON.stringify(data.settingsForm);
+  function markSettingsDirty() { const dirty = settingsDirty(); $("#cfg-status").textContent = dirty ? "Hay cambios sin guardar" : ""; $("#cfg-discard").hidden = !dirty; $("#cfg-save-bar").hidden = !dirty && ["gastos", "apariencia", "respaldo"].includes(data.settingsSection); }
+  function confirmLeaveSettings() { if (!settingsDirty()) return true; if (!confirm("Hay cambios sin guardar en Configuración. ¿Salir y descartarlos?")) return false; applySettingsToForm(); return true; }
+  function showSettingsSection(section) {
+    data.settingsSection = section;
+    $$("[data-settings-section]").forEach((x) => { x.hidden = x.dataset.settingsSection !== section; });
+    $$("[data-settings-tab]").forEach((x) => { const on = x.dataset.settingsTab === section; x.classList.toggle("active", on); x.setAttribute("aria-pressed", String(on)); if (on) x.scrollIntoView({ block: "nearest", inline: "center" }); });
+    renderSettingsExtras(); markSettingsDirty();
+  }
+  const SAMPLE_ORDER = { id: 1024, negocio: "i30", tipo: "Particular", cliente: "Ana Ejemplo", telefono: "1100000000", modelo: "iPhone 13", falla: "Pantalla", estado_ingreso: "Raya en la tapa", moneda: "ARS", total: 150000, estado: "Listo", tracking_token: "ejemplo" };
+  function renderSettingsExtras() {
+    const settings = { ...data.settings, ...readSettingsForm() };
+    const sample = { ...SAMPLE_ORDER, pagos: [{ importe: 50000 }], creada: new Date().toISOString(), entregada: new Date().toISOString(), garantia_dias: Rules.warrantyFor(settings, SAMPLE_ORDER.falla), garantia_condiciones: settings.warrantyTerms || DEFAULT_WARRANTY_TERMS };
+    [["ready", "listo"], ["delivery", "entrega"]].forEach(([id, kind]) => {
+      const text = $(`#cfg-message-${id}`).value, unknown = Rules.unknownVariables(text);
+      $(`#cfg-preview-${id}`).textContent = Rules.fillMessage(text || Rules.DEFAULT_MESSAGES[kind], messageValues(sample, kind, settings));
+      $(`#cfg-unknown-${id}`).textContent = unknown.length ? `No existe ${unknown.join(", ")}. Saldría escrito así.` : ""; $(`#cfg-unknown-${id}`).hidden = !unknown.length;
+      $(`[data-message-reset="${id}"]`).disabled = !text || text === Rules.DEFAULT_MESSAGES[kind];
+    });
+    if (data.settingsSection === "garantia") {
+      const type = $("#cfg-ticket-type").value, frame = $("#cfg-ticket-preview");
+      const sheet = document.createElement("div"); sheet.innerHTML = ticketMarkup(sample, sample.pagos, type, settings);
+      const qr = sheet.querySelector("#tracking-qr"); if (qr) qr.innerHTML = '<div style="display:grid;place-items:center;width:25mm;height:25mm;margin:3px auto;border:1px dashed #000">QR</div>';
+      frame.srcdoc = `<html><head><meta charset="utf-8">${TICKET_STYLES}</head><body>${sheet.innerHTML}</body></html>`;
+    }
+    const costs = fixedCosts(), total = costs.reduce((sum, x) => sum + (Number(x.importe) || 0), 0);
+    $("#cfg-fixed-list").innerHTML = costs.map((x) => `<div class="payment-row"><span>${esc(x.nombre)}</span><b>${money(x.importe)}</b></div>`).join("") + (costs.length ? `<div class="payment-row"><b>Total por mes</b><b>${money(total)}</b></div>` : '<p class="muted">Todavía no cargaste gastos fijos.</p>');
+  }
+  // La apariencia se guarda al elegirla, sin arrastrar otros cambios del formulario que no se hayan guardado.
+  async function saveTheme() {
+    const theme = $("#cfg-theme").value;
+    data.settings = { ...data.settings, theme }; localStorage.setItem("gestion30_settings", JSON.stringify(data.settings));
+    applyTheme();
+    try { await storeSettings((saved) => ({ ...saved, theme })); notice(theme === "dark" ? "Modo oscuro guardado." : "Modo claro guardado."); } catch (error) { notice("El modo cambió en este equipo, pero no se pudo guardar en la nube.", true); }
+  }
+  async function loadCloudSettings(){const {data:sessionData}=await sb.auth.getSession();const user=sessionData?.session?.user;if(!user)return;const {data:row,error}=await sb.from("business_settings").select("settings").eq("owner_id",user.id).maybeSingle();if(error){notice("No se pudieron sincronizar preferencias: "+error.message,true);return;}if(row?.settings){data.settings=row.settings;}else{data.settings={...getE30Settings(),currencyMode:"USD",rateSource:"blue",theme:"light"};const {error:seedError}=await sb.from("business_settings").upsert({owner_id:user.id,settings:data.settings,updated_at:new Date().toISOString()},{onConflict:"owner_id"});if(seedError){notice("No se pudieron migrar las preferencias de este dispositivo: "+seedError.message,true);return;}}localStorage.setItem("gestion30_settings",JSON.stringify(data.settings));if(!settingsDirty())applySettingsToForm();applyTheme();renderPrices($("#price-search")?.value||"");renderHomePriceSearch($("#home-price-search")?.value||"");}
   function readSettingsForm() {
-    return { i30Review: $("#cfg-i30-review").value.trim(), i30Name: $("#cfg-i30-name").value, i30Address: $("#cfg-i30-address").value, i30Phone: $("#cfg-i30-phone").value, i30Social: $("#cfg-i30-social").value,
-      warrantyDays: Number($("#cfg-warranty-days").value || 30), warrantyTerms: $("#cfg-warranty-terms").value, currencyMode: $("#cfg-currency-mode").value, rateSource: $("#cfg-rate-source").value,
-      manualRate: Number($("#cfg-manual-rate").value || 0), theme: $("#cfg-theme").value };
+    const form = Object.fromEntries(Object.entries(SETTING_FIELDS).map(([id, key]) => [key, $("#" + id).value]));
+    form.i30Review = form.i30Review.trim(); form.warrantyDays = Number(form.warrantyDays || 30); form.manualRate = Number(form.manualRate || 0);
+    // El mensaje original se guarda vacío: así, si algún día mejora, lo recibís igual.
+    if (form.messageReady.trim() === Rules.DEFAULT_MESSAGES.listo) form.messageReady = "";
+    if (form.messageDelivery.trim() === Rules.DEFAULT_MESSAGES.entrega) form.messageDelivery = "";
+    return form;
   }
   // Lee lo último de la nube, le aplica el cambio y guarda: así no pisa lo que se tocó en otro dispositivo.
   async function storeSettings(change) {
@@ -502,8 +542,12 @@
   }
   async function saveE30Settings() {
     const form = readSettingsForm(), before = data.settingsForm;
-    if (form.i30Review && !/^https:\/\/\S+$/i.test(form.i30Review)) return notice("El link de reseñas tiene que empezar con https://", true);
-    if (form.rateSource === "manual" && form.manualRate <= 0) return notice("Ingresá una cotización manual mayor a cero.", true);
+    const stop = (section, message) => { showSettingsSection(section); notice(message, true); };
+    if (form.i30Review && !/^https:\/\/\S+$/i.test(form.i30Review)) return stop("negocio", "El link de reseñas tiene que empezar con https://");
+    if (form.rateSource === "manual" && form.manualRate <= 0) return stop("precios", "Ingresá una cotización manual mayor a cero.");
+    if (Object.entries(form).some(([key, value]) => /^warranty(Days|_)/.test(key) && value !== "" && !(Number(value) >= 0 && Number.isInteger(Number(value))))) return stop("garantia", "La garantía va en días enteros, cero o más.");
+    const unknown = Rules.unknownVariables(form.messageReady + form.messageDelivery);
+    if (unknown.length) return stop("mensajes", `No existe ${unknown.join(", ")}. Corregilo o borralo antes de guardar.`);
     const button = $("#cfg-save"); button.disabled = true;
     try { await storeSettings((saved) => Rules.mergeSettings(saved, before, form)); }
     catch (error) { return notice("No se pudo guardar la configuración: " + (error.message || error), true); }
@@ -557,7 +601,7 @@
       <details class="order-advanced"><summary>Estado del equipo, foto y más <span>Opcional</span></summary>
         <div class="field"><label for="f-estado_ingreso">Golpes, rayas o accesorios que deja</label><textarea id="f-estado_ingreso" name="estado_ingreso"></textarea></div>
         <div class="field"><label for="f-order-photo">Foto del equipo</label><input id="f-order-photo" name="order_photo" type="file" accept="image/*" capture="environment"></div>
-        <div class="quick-pair">${formField("IMEI / número de serie", "imei")}${warrantyField(defaultWarranty())}</div>
+        <div class="quick-pair">${formField("IMEI / número de serie", "imei")}${warrantyField(Rules.warrantyFor(data.settings, ""))}</div>
         <div class="field"><label for="f-notas">Notas internas</label><textarea id="f-notas" name="notas"></textarea></div>
       </details></div>`;
     openModal("Nueva orden", "ORDEN DE TRABAJO", body, actionButtons("Cancelar", "Crear orden"));
@@ -580,6 +624,9 @@
       const usd = $("#f-moneda").value === "USD";
       $("#price-matches").innerHTML = rows.map((x) => { const value = usd ? getPriceUsd(x) : getPriceArs(x); return value > 0 ? `<button type="button" data-pick-price="${x.id}" aria-pressed="${picked.has(String(x.id))}"><span>${esc(x.servicio)}</span><b>${usd ? formatUSD(value) : money(value)}</b></button>` : ""; }).join("");
     };
+    // La garantía sigue al tipo de trabajo hasta que la cambiás a mano.
+    let warrantyTouched = false; $("#f-garantia_dias").addEventListener("change", () => { warrantyTouched = true; });
+    const showWarranty = () => { if (warrantyTouched) return; const days = Rules.warrantyFor(data.settings, fault.value), field = $("#f-garantia_dias"), value = days === 0 ? "Sin garantía" : String(days); if (![...field.options].some((x) => x.value === value)) field.add(new Option(value, value)); field.value = value; };
     const applyPrices = () => { const usd = $("#f-moneda").value === "USD"; const rows = data.prices.filter((x) => picked.has(String(x.id))); if (rows.length) total.value = Math.round(rows.reduce((sum, x) => sum + (usd ? getPriceUsd(x) : getPriceArs(x)), 0) * 100) / 100; };
     name.addEventListener("input", unpick); phone.addEventListener("input", () => { if (!chosen.value) showMatches(); });
     $("#client-matches").addEventListener("click", (event) => { const button = event.target.closest("[data-pick-client]"); if (button) { pickClient(button.dataset.pickClient); model.focus(); } });
@@ -587,9 +634,9 @@
     const syncChips = () => { const parts = fault.value.split(/[,;]/).map(fold); $$(".fault-chip").forEach((chip) => { const on = parts.includes(fold(chip.dataset.fault)); chip.classList.toggle("selected", on); chip.setAttribute("aria-pressed", String(on)); }); };
     $$(".fault-chip").forEach((chip) => chip.addEventListener("click", () => {
       const parts = fault.value.split(/[,;]/).map((x) => x.trim()).filter(Boolean); const at = parts.findIndex((x) => fold(x) === fold(chip.dataset.fault));
-      if (at >= 0) parts.splice(at, 1); else parts.push(chip.dataset.fault); fault.value = parts.join(", "); syncChips(); showPrices();
+      if (at >= 0) parts.splice(at, 1); else parts.push(chip.dataset.fault); fault.value = parts.join(", "); syncChips(); showPrices(); showWarranty();
     }));
-    fault.addEventListener("input", () => { syncChips(); showPrices(); });
+    fault.addEventListener("input", () => { syncChips(); showPrices(); showWarranty(); });
     $("#price-matches").addEventListener("click", (event) => { const button = event.target.closest("[data-pick-price]"); if (!button) return; const id = button.dataset.pickPrice; if (picked.has(id)) picked.delete(id); else picked.add(id); if (picked.size) applyPrices(); else total.value = ""; showPrices(); });
     $("#f-moneda").addEventListener("change", () => { applyPrices(); showPrices(); });
     $("#f-sena").addEventListener("input", (event) => { $("#quick-method").hidden = !(Number(event.target.value) > 0); });
@@ -1040,10 +1087,7 @@
     }
   }
 
-  async function printTicketWithQZ() {
-    try {
-      const ticket = document.querySelector("#print-area").innerHTML;
-      const styles = `
+  const TICKET_STYLES = `
         <style>
           @page { size:80mm auto; margin:3mm; }
           * { box-sizing:border-box; }
@@ -1077,7 +1121,10 @@
           .ticket-tracking img { display:block; width:25mm; height:25mm; margin:3px auto; image-rendering:pixelated; background:#fff; padding:1mm; }
           .ticket-tracking small { display:block; font-size:9px; margin-top:3px; }
         </style>`;
-      const doc = "<html><head><meta charset='utf-8'>" + styles + "</head><body>" + ticket + "</body></html>";
+  async function printTicketWithQZ() {
+    try {
+      const ticket = document.querySelector("#print-area").innerHTML;
+      const doc = "<html><head><meta charset='utf-8'>" + TICKET_STYLES + "</head><body>" + ticket + "</body></html>";
 
       if (isMobilePrintClient()) {
         const { error } = await sb.from("print_jobs").insert({ payload: doc, job_name: "i30 comprobante" });
@@ -1109,25 +1156,17 @@
     $("#ticket-output-print").addEventListener("click", () => { closeModal(); printTicket(orderId, type, "printer"); });
   }
 
-  function ticketHeader(address, phone, social) {
+  function ticketHeader(address, phone, social, hours) {
     const contact = [phone ? formatPhone(phone) : "", social || ""].filter(Boolean).join(" · ");
-    return [address, contact].filter(Boolean).map((line, i, all) => `<p class="ticket-address${i === all.length - 1 ? " ticket-address-last" : ""}">${esc(line)}</p>`).join("");
+    return [address, contact, hours ? `Horario: ${hours}` : ""].filter(Boolean).map((line, i, all) => `<p class="ticket-address${i === all.length - 1 ? " ticket-address-last" : ""}">${esc(line)}</p>`).join("");
   }
-  async function printTicket(orderId, type = "recepcion", output = "printer") {
-    let order = data.orders.find((row) => String(row.id) === String(orderId)) || data.trash.find((row) => String(row.id) === String(orderId));
-    if (!order) {
-      const result = await sb.from("ordenes").select("*,pagos(id,importe,medio,creado),clientes(id,nombre,telefono)").eq("id", orderId).maybeSingle();
-      if (result.error) return notice(result.error.message, true);
-      order = result.data;
-    }
-    if (!order) return;
-    const { data: payments, error } = await sb.from("pagos").select("id,importe,medio,creado").eq("orden_id", order.id).order("creado");
-    if (error) return notice(error.message, true);
+  const ticketQr = (order, type, settings) => type === "entrega" ? (order.tipo === "Gremio" ? "" : settings.i30Review || "") : trackingUrl(order);
+  function ticketMarkup(order, payments, type, settings, output = "printer") {
     const client = order.clientes?.nombre || order.cliente || order.gremio || "";
     const phone = order.telefono || order.clientes?.telefono || "";
     const paid = (payments || []).reduce((sum, p) => sum + Number(p.importe || 0), 0);
     const due = Rules.balance({ ...order, pagos: payments || [] });
-    const settings=getE30Settings(); const brand = order.negocio === "i30" ? (settings.i30Name||"i30 | iPhone Service") : (settings.e30Name||"E30 | Técnico de celulares");
+    const brand = order.negocio === "i30" ? (settings.i30Name||"i30 | iPhone Service") : (settings.e30Name||"E30 | Técnico de celulares");
     const address = (order.negocio === "i30" ? settings.i30Address : settings.e30Address) || (order.negocio === "i30" ? "Moreno" : "Las Flores");
     const branchPhone = order.negocio === "i30" ? settings.i30Phone : settings.e30Phone;
     const branchSocial = order.negocio === "i30" ? settings.i30Social : settings.e30Social;
@@ -1150,16 +1189,15 @@
       "El cliente declara ser propietario del equipo y autoriza su revisión y reparación.",
       "No nos responsabilizamos por pérdida de datos. Se recomienda hacer una copia de seguridad antes de intervenir."
     ];
-    const trackingUrl = order.tracking_token ? (() => { const u = new URL("seguimiento.html", location.href); u.searchParams.set("t", order.tracking_token); return u.href; })() : "";
-    const qrUrl = isDelivery ? (order.tipo === "Gremio" ? "" : data.settings.i30Review || "") : trackingUrl;
+    const qrUrl = ticketQr(order, type, settings);
     const marcaEquipo = String(order.marca || "").trim();
     const modeloEquipo = String(order.modelo || "").trim();
     const marcaYaIncluida = marcaEquipo && modeloEquipo.toLocaleLowerCase("es-AR").startsWith(marcaEquipo.toLocaleLowerCase("es-AR"));
     const equipo = [marcaEquipo && !/^apple$/i.test(marcaEquipo) && !marcaYaIncluida ? marcaEquipo : "", modeloEquipo].filter(Boolean).join(" ");
     const orderDate = date(isDelivery ? (order.entregada || new Date().toISOString()) : order.creada);
-    $("#print-area").innerHTML = `<div class="ticket">
+    return `<div class="ticket">
       <div class="ticket-brand">${esc(output === "pdf" && order.negocio === "i30" ? "i30 | iPhone Service" : brand)}</div>
-      ${ticketHeader(address, branchPhone, branchSocial)}
+      ${ticketHeader(address, branchPhone, branchSocial, order.negocio === "i30" ? settings.i30Hours : "")}
       <div class="ticket-kind">${isDelivery ? "COMPROBANTE DE ENTREGA" : "COMPROBANTE DE RECEPCIÓN"}</div>
       <div class="ticket-order">ORDEN #${esc(order.id)}</div>
       ${orderDate ? `<p class="ticket-date">${isDelivery ? "Fecha de entrega" : "Fecha de recepción"}: ${orderDate}</p>` : ""}
@@ -1183,6 +1221,19 @@
       ${qrUrl ? `<hr class="ticket-rule"><div class="ticket-tracking"><div id="tracking-qr"></div><b>${isDelivery ? "¿NOS DEJÁS TU OPINIÓN?" : "SEGUIMIENTO ONLINE"}</b><small>${isDelivery ? "Escaneá y contanos en Google cómo te fue" : "Escaneá para consultar el estado de tu equipo"}</small></div>` : ""}
       <p class="ticket-thanks">Gracias por confiar en ${esc(order.negocio || brand)}.<br>Documento no válido como factura.</p>
     </div>`;
+  }
+  async function printTicket(orderId, type = "recepcion", output = "printer") {
+    let order = data.orders.find((row) => String(row.id) === String(orderId)) || data.trash.find((row) => String(row.id) === String(orderId));
+    if (!order) {
+      const result = await sb.from("ordenes").select("*,pagos(id,importe,medio,creado),clientes(id,nombre,telefono)").eq("id", orderId).maybeSingle();
+      if (result.error) return notice(result.error.message, true);
+      order = result.data;
+    }
+    if (!order) return;
+    const { data: payments, error } = await sb.from("pagos").select("id,importe,medio,creado").eq("orden_id", order.id).order("creado");
+    if (error) return notice(error.message, true);
+    const isDelivery = type === "entrega", qrUrl = ticketQr(order, type, getE30Settings());
+    $("#print-area").innerHTML = ticketMarkup(order, payments || [], type, getE30Settings(), output);
     if (qrUrl && window.QRCode) {
       new QRCode($("#tracking-qr"), { text: qrUrl, width: 120, height: 120, correctLevel: QRCode.CorrectLevel.L });
       await new Promise((resolve) => setTimeout(resolve, 300));
@@ -1237,7 +1288,7 @@
     const total = Number(sale.total || 0);
     $("#print-area").innerHTML = `<div class="ticket">
       <div class="ticket-brand">${esc(brand)}</div>
-      ${ticketHeader(getE30Settings().i30Address, getE30Settings().i30Phone, getE30Settings().i30Social)}
+      ${ticketHeader(getE30Settings().i30Address, getE30Settings().i30Phone, getE30Settings().i30Social, getE30Settings().i30Hours)}
       <div class="ticket-kind">COMPROBANTE DE VENTA</div>
       <div class="ticket-order">VENTA #${esc(sale.id)}</div>
       <p class="ticket-date">${date(sale.creado)}</p>
@@ -1375,7 +1426,7 @@
   async function saveFixedCosts(names, amounts) {
     const items = names.map((name, i) => ({ nombre: String(name).trim(), importe: Number(amounts[i] || 0), vacio: !String(name).trim() && !amounts[i] })).filter((x) => !x.vacio).map(({ nombre, importe }) => ({ nombre, importe }));
     if (items.some((x) => !x.nombre || !Number.isFinite(x.importe) || x.importe <= 0)) throw new Error("Cada gasto necesita nombre e importe mayor a cero.");
-    await storeSettings((saved) => ({ ...saved, fixedCosts: items }));
+    await storeSettings((saved) => ({ ...saved, fixedCosts: items })); renderSettingsExtras();
   }
   function openClaimForm(claim=null){const orderOpts=data.orders.filter(x=>x.negocio==="i30"&&(x.estado==="Entregado"||Number(x.garantia_dias)>0)).map(x=>String(x.id)+" · "+x.modelo+" · "+(x.cliente||x.gremio||"Cliente"));const body="<div class=\"form-grid\">"+selectField("Orden *","orden_id",orderOpts,claim?String(claim.orden_id)+" · "+(claim.ordenes?.modelo||""):"") +formField("Motivo del reclamo *","motivo",claim?.motivo||"","text","span-2")+selectField("Estado","estado",["Abierto","En revisión","Aprobado","Rechazado","Resuelto"],claim?.estado||"Abierto")+formField("Diagnóstico","diagnostico",claim?.diagnostico||"","text","span-2")+formField("Resolución","resolucion",claim?.resolucion||"","text","span-2")+"</div>";openModal(claim?"Reclamo #"+claim.id:"Nuevo reclamo","GARANTÍA",body,actionButtons());$("#modal-form").dataset.action="save-claim";$("#modal-form").dataset.id=claim?.id||"";}
   function bindEvents() {
@@ -1385,7 +1436,7 @@
       const { error } = await sb.auth.signInWithPassword({ email: $("#login-email").value.trim(), password: $("#login-password").value });
       if (error) $("#login-error").textContent = /invalid login/i.test(error.message) ? "El email o la contraseña no son correctos." : Rules.isUncertain(error) ? "No hay conexión. Revisá internet y volvé a intentar." : `No se pudo iniciar sesión: ${error.message}`;
     });
-    $("#sign-out").addEventListener("click", async () => { await sb.auth.signOut(); });
+    $("#sign-out").addEventListener("click", async () => { if (confirmLeaveSettings()) await sb.auth.signOut(); });
     $("#new-order").addEventListener("click", () => openOrderForm());
     $("#home-new-order").addEventListener("click", () => openOrderForm());
     $("#home-price-search").addEventListener("input", (event) => renderHomePriceSearch(event.target.value));
@@ -1416,7 +1467,20 @@
     // El acceso «Más» ya no forma parte de la barra móvil.
     backdrop.addEventListener("click", () => toggleSidebar(false));
     document.addEventListener("keydown", (event) => { if (event.key === "Escape") toggleSidebar(false); });
-    $("#modal-form").addEventListener("submit", runAction); $("#cfg-save").addEventListener("click",saveE30Settings); $("#theme-toggle").addEventListener("click",toggleTheme); $("#cfg-theme").addEventListener("change",()=>{document.body.classList.toggle("theme-dark",$("#cfg-theme").value==="dark");});
+    $("#modal-form").addEventListener("submit", runAction); $("#cfg-save").addEventListener("click",saveE30Settings); $("#cfg-theme").addEventListener("change",saveTheme);
+    $("#cfg-warranty-types").innerHTML = Rules.JOB_TYPES.map((x) => `<div class="field"><label for="cfg-warranty-${x.key}">${x.label}</label><input id="cfg-warranty-${x.key}" type="number" min="0" step="1" inputmode="numeric" placeholder="Igual que la general"></div>`).join("");
+    ["ready", "delivery"].forEach((id) => { $(`#cfg-vars-${id}`).innerHTML = Rules.MESSAGE_VARIABLES.map((x) => `<button type="button" class="fault-chip" data-message-var="${x}" data-message-for="${id}">{${x}}</button>`).join(""); });
+    let extrasTimer; $("#view-configuracion").addEventListener("input", (event) => { if (event.target.id === "cfg-theme") return; markSettingsDirty(); clearTimeout(extrasTimer); extrasTimer = setTimeout(renderSettingsExtras, 200); });
+    $("#view-configuracion").addEventListener("click", (event) => {
+      const button = event.target.closest("button"); if (!button) return;
+      if (button.dataset.settingsTab) showSettingsSection(button.dataset.settingsTab);
+      else if (button.dataset.messageVar) { const field = $(`#cfg-message-${button.dataset.messageFor}`); field.setRangeText(`{${button.dataset.messageVar}}`, field.selectionStart, field.selectionEnd, "end"); field.focus(); renderSettingsExtras(); markSettingsDirty(); }
+      else if (button.dataset.messageReset) { const id = button.dataset.messageReset; $(`#cfg-message-${id}`).value = Rules.DEFAULT_MESSAGES[id === "ready" ? "listo" : "entrega"]; renderSettingsExtras(); markSettingsDirty(); }
+      else if (button.id === "cfg-discard") { applySettingsToForm(); notice("Cambios descartados."); }
+      else if (button.id === "cfg-fixed-edit") openFixedCostsForm();
+    });
+    $("#cfg-ticket-preview").addEventListener("load", (event) => { const page = event.target.contentDocument?.documentElement; if (page) event.target.style.height = `${page.scrollHeight + 28}px`; });
+    window.addEventListener("beforeunload", (event) => { if (settingsDirty()) { event.preventDefault(); event.returnValue = ""; } });
     $("#modal").addEventListener("click", (event) => { if (event.target === $("#modal") || event.target.closest("[data-close]")) dismissModal(); });
     $("#modal").addEventListener("cancel", (event) => { if (event.target !== $("#modal")) return; event.preventDefault(); dismissModal(); });
     $("#modal").addEventListener("close", () => document.body.append($("#notice")));
@@ -1478,7 +1542,7 @@
     $("#client-search").addEventListener("input", (event) => renderClients(event.target.value));
     $("#price-search").addEventListener("focus", () => document.body.classList.add("price-searching"));
     $("#price-search").addEventListener("blur", () => document.body.classList.remove("price-searching"));
-    $("#price-search").addEventListener("input", (event) => { renderPrices.limit = 80; renderPrices(event.target.value); }); $$(".filter-chip").forEach((chip) => chip.addEventListener("click", () => { $$(".filter-chip").forEach(x => x.classList.toggle("active", x === chip)); renderPrices.limit = 80; renderPrices($("#price-search").value); }));
+    $("#price-search").addEventListener("input", (event) => { renderPrices.limit = 80; renderPrices(event.target.value); }); $$("#view-precios .filter-chip").forEach((chip) => chip.addEventListener("click", () => { $$("#view-precios .filter-chip").forEach(x => x.classList.toggle("active", x === chip)); renderPrices.limit = 80; renderPrices($("#price-search").value); }));
     document.addEventListener("click", (event) => { const row = event.target.closest(".price-row"); if (row && !event.target.closest("button")) row.classList.toggle("open"); });
     document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && $("#app").hidden === false) { loadBlueQuote(); if (Date.now() - (refresh.last || 0) > 20000) refresh(); } });
   }

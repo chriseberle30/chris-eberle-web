@@ -232,8 +232,8 @@ button.client-card{width:100%;color:inherit;font:inherit;text-align:left}
 .phone-open{padding:0;border:0;background:none;text-align:left}
 .phone-open:hover b{color:var(--link)}
 .phone-tabs{margin:0}
-#phones-copy{margin-left:auto}
-#phones-copy:not([hidden])+.button{margin-left:0}
+.phone-tabs{margin-right:auto}
+.phone-tabs~.button{margin-left:0}
 #phone-clients,.section-title+.form-grid{margin-top:8px}
 .restore-box{margin-top:24px;padding-top:20px;border-top:1px solid var(--line)}
 .restore-box .button{margin-top:12px}
@@ -407,6 +407,8 @@ button.drill-row:hover b:first-child{color:var(--link)}
   .toolbar .search-wrap{flex-basis:100%}
   .toolbar select{flex:1}
   .toolbar>.button{flex:1 1 auto;margin-left:0}
+  .phone-tabs{width:100%;gap:8px}
+  .phone-tabs .filter-chip{flex:1 1 auto;padding-inline:8px}
   .stat-card{padding:12px}
   .stat-card b{font-size:19px}
   .stats-row{gap:8px}

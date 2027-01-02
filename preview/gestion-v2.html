@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="theme-color" content="#0b1428">
   <title>Gestion30 · Sistema de gestión</title>
-  <link rel="stylesheet" href="assets/gestion-v2-dollar-prices.css?v=19" media="screen">
+  <link rel="stylesheet" href="assets/gestion-v2-dollar-prices.css?v=20" media="screen">
   <link rel="stylesheet" href="assets/gestion-v2-print.css?v=2">
 <script>window.addEventListener("error",function(e){var p=document.querySelector("#loading-screen p");if(p)p.textContent="No se pudo iniciar Gestión: "+(e.message||"error al cargar un archivo");});window.addEventListener("unhandledrejection",function(e){var p=document.querySelector("#loading-screen p");var r=e.reason;if(p)p.textContent="Error al conectar: "+(r&&r.message?r.message:String(r||"error desconocido"));});</script>
   <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js" defer></script>
@@ -33,7 +33,7 @@
     ready().then(function () { return library(0); })
       .then(function () { return load("assets/e30-gestion-domain.js?v=i30-10"); })
       .then(function () { return load("assets/gestion-v2-xlsx.js?v=1"); })
-      .then(function () { return load("assets/gestion-v2-dollar-prices.js?v=27"); })
+      .then(function () { return load("assets/gestion-v2-dollar-prices.js?v=28"); })
       .catch(function () {
         var text = document.querySelector("#loading-screen p"); if (!text) return;
         text.textContent = "No se pudo cargar el sistema. Revisá internet y volvé a intentar. ";
@@ -101,13 +101,13 @@ qz.security.setSignaturePromise(function(toSign){
             <div class="home-blue-heading"><span class="home-blue-icon">US$</span><div><b>Dólar blue</b><small id="home-blue-updated">Consultando cotización…</small></div><span class="home-blue-source">DolarAPI</span></div>
             <div class="home-blue-values">
               <div><small>Dólar blue · Venta</small><strong id="home-blue-sell">—</strong></div>
-              <div class="home-blue-converter"><label for="home-blue-usd">USD a pesos</label><input id="home-blue-usd" type="number" min="0" step="0.01" inputmode="decimal" placeholder="Ej. 500"><strong id="home-blue-ars">—</strong></div>
+              <div class="home-blue-converter"><label for="home-blue-usd">USD a pesos</label><input id="home-blue-usd" type="number" min="0" step="0.01" inputmode="decimal" placeholder="US$ a pesos"><strong id="home-blue-ars">—</strong></div>
             </div>
           </div>
           <div class="home-price-search panel">
             <div class="panel-heading"><div><h2>Buscar precio</h2><p class="muted">Consultá una tarifa sin salir del Inicio</p></div></div>
             <div class="search-wrap"><span>⌕</span><input id="home-price-search" type="search" placeholder="Precio o repuesto. Ej.: batería 13" autocomplete="off"></div>
-            <div id="home-price-results" class="home-price-results"><p class="muted">Escribí un modelo o servicio para buscar.</p></div>
+            <div id="home-price-results" class="home-price-results"></div>
           </div>
           <div class="panel home-block home-day">
             <div class="home-block-head"><h2>Cobrado hoy</h2><button id="day-hide" class="link-button" type="button" aria-pressed="false">Ocultar</button></div>
@@ -116,7 +116,7 @@ qz.security.setSignaturePromise(function(toSign){
             <div id="day-bars" class="day-bars" role="group" aria-label="Cobrado en los últimos 7 días"></div>
             <p id="day-detail" class="muted" aria-live="polite"></p>
           </div>
-          <div class="panel home-block home-ready"><div class="home-block-head"><h2>Listos para retirar</h2><b id="ready-count" class="home-count">0</b></div><div id="ready-list"></div></div>
+          <div class="panel home-block home-ready"><div class="home-block-head"><h2>Listos para retirar</h2><b id="ready-count" class="home-count">0</b></div><p id="ready-due" class="ready-due" hidden></p><div id="ready-list"></div></div>
           <div id="home-late" class="panel home-block home-late" hidden><div class="home-block-head"><h2>Necesitan atención</h2></div><p class="muted">Llevan 3 días o más sin terminarse</p><div id="late-list"></div></div>
           <div class="dashboard-actions"><button class="button primary" id="home-new-order">＋ Nueva orden</button></div>
           <div id="home-restock" class="panel home-restock" hidden><div class="home-restock-head"><h2>Para reponer</h2><button id="home-restock-send" class="button" type="button">Pedir por WhatsApp</button></div><div id="home-restock-list"></div></div>

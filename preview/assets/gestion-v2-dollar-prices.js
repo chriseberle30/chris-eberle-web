@@ -170,6 +170,7 @@
     $("#home-blue-sell").textContent = formatBlue(quote.venta);
     updateBlueConversion(); renderRateSource();
     const updated = quote.fechaActualizacion ? new Date(quote.fechaActualizacion) : null;
+    if (!stale) $(".home-blue-card").classList.remove("is-stale");
     $("#home-blue-updated").textContent = (stale ? "Último dato guardado · " : "Actualizado · ") +
       (updated && !Number.isNaN(updated.getTime()) ? updated.toLocaleString("es-AR", { dateStyle:"short", timeStyle:"short" }) : "hora no informada") +
       (stale ? " · sin conexión" : "");
@@ -179,6 +180,7 @@
   // Con cotización manual, Inicio convierte con la misma que Precios y lo aclara.
   function renderRateSource() {
     const manual = data.settings.rateSource === "manual" && Number(data.settings.manualRate) > 0;
+    $(".home-blue-card").classList.toggle("is-manual", manual);
     $("label[for=home-blue-usd]").textContent = manual ? `USD a pesos · tu dólar: ${money(data.settings.manualRate)}` : "USD a pesos";
   }
   function updateBlueConversion() {
@@ -201,6 +203,7 @@
       renderBlueQuote(quote, false);
     } catch (_) {
       if (!cached) $("#home-blue-updated").textContent = "No se pudo consultar la cotización";
+      $(".home-blue-card").classList.add("is-stale");
     }
   }
 
@@ -208,7 +211,7 @@
     const target = $("#home-price-results");
     if (!target) return;
     const query = search.trim().toLocaleLowerCase("es-AR").normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-    if (!query) { target.innerHTML = '<p class="muted">Escribí un modelo o servicio para buscar.</p>'; return; }
+    if (!query) { target.innerHTML = ""; return; }
     const words = query.split(/\s+/).filter(Boolean);
     const rows = data.prices.filter((price) => {
       const haystack = [price.marca || "", price.modelo || "", price.servicio || ""].join(" ").toLocaleLowerCase("es-AR").normalize("NFD").replace(/[\u0300-\u036f]/g, "");
@@ -340,27 +343,30 @@
     $("#day-amount").textContent = show(today.value);
     $("#day-hide").setAttribute("aria-pressed", String(amountsHidden)); $("#day-hide").textContent = amountsHidden ? "Mostrar" : "Ocultar";
     const gap = today.value - yesterday.value;
-    $("#day-compare").innerHTML = amountsHidden ? "" : !today.value && !yesterday.value ? "Ayer tampoco hubo cobros." : gap > 0 ? `<b class="goal-ok">▲ ${money(gap)} más que ayer</b>` : gap === 0 ? "Igual que ayer." : `Ayer cobraste ${money(yesterday.value)}. Te faltan ${money(-gap)} para igualarlo.`;
+    $("#day-compare").innerHTML = amountsHidden ? "" : !top ? "Todavía no hay cobros en los últimos 7 días." : !today.value && !yesterday.value ? "Ayer tampoco hubo cobros." : gap > 0 ? `<b class="goal-ok">▲ ${money(gap)} más que ayer</b>` : gap === 0 ? "Igual que ayer." : `Ayer cobraste ${money(yesterday.value)}. Te faltan ${money(-gap)} para igualarlo.`;
     const short = (value) => value >= 1000000 ? `${(value / 1000000).toLocaleString("es-AR", { maximumFractionDigits: 1 })} M` : `${Math.round(value / 1000)} mil`;
     const best = days.findIndex((x) => x.value === top);
+    $("#day-bars").hidden = !top;
     $("#day-bars").innerHTML = days.map((x, i) => {
       const name = i === 6 ? "Hoy" : x.from.toLocaleDateString("es-AR", { weekday: "short" }).replace(".", ""); const full = i === 6 ? "Hoy" : x.from.toLocaleDateString("es-AR", { weekday: "long", day: "numeric", month: "numeric" });
       const text = `${full}: ${show(x.value)} · ${x.arrived} ${x.arrived === 1 ? "ingreso" : "ingresos"} · ${x.delivered} ${x.delivered === 1 ? "entrega" : "entregas"}`;
       return `<button type="button" class="day-bar${i === 6 ? " is-today" : ""}" data-day-text="${esc(text)}" aria-label="${esc(text)}" title="${esc(text)}"><span class="day-value">${!amountsHidden && x.value && (i === 6 || i === best) ? short(x.value) : ""}</span><span class="day-track"><i style="height:${x.value ? Math.max(4, x.value / top * 100) : 0}%"></i></span><span class="day-name">${esc(name)}</span></button>`;
     }).join("");
     const usdMissing = !rate && days.some((x) => x.sums.usd);
-    $("#day-detail").textContent = usdMissing ? "Sin cotización: los cobros en dólares no están sumados." : `Hoy entraron ${today.arrived} y entregaste ${today.delivered}. Ayer entraron ${yesterday.arrived} y entregaste ${yesterday.delivered}.`;
+    $("#day-detail").textContent = usdMissing ? "Sin cotización: los cobros en dólares no están sumados." : `Hoy: ${today.arrived} ${today.arrived === 1 ? "ingreso" : "ingresos"} y ${today.delivered} ${today.delivered === 1 ? "entrega" : "entregas"}.${top ? ` En 7 días: ${show(days.reduce((sum, x) => sum + x.value, 0))}.` : ""}`;
   }
   const orderPerson = (order) => order.clientes?.nombre || order.gremio || order.cliente || "Sin nombre";
   function homeRow(order, when, action = "") {
-    const due = Rules.balance(order);
-    return `<div class="home-row"><button type="button" class="home-row-main" data-order="${order.id}"><b>${esc(order.modelo || "Equipo")} · ${esc(orderPerson(order))}</b><small>${when}${due > 0 && order.estado === "Listo" ? ` · cobrar ${orderMoney(due, order)}` : ""}</small></button>${action}</div>`;
+    const due = order.estado === "Listo" ? Rules.balance(order) : 0;
+    return `<div class="home-row"><button type="button" class="home-row-main" data-order="${order.id}"><span class="home-row-top"><b>${esc(order.modelo || "Equipo")}</b>${due > 0 ? `<b class="home-row-due">${orderMoney(due, order)}</b>` : ""}</span><small><span>${esc(orderPerson(order))}</span> · ${when}</small></button>${action}</div>`;
   }
   function renderReady(active) {
     const rows = active.filter((x) => x.estado === "Listo").sort((a, b) => new Date(a.actualizada || a.creada) - new Date(b.actualizada || b.creada));
-    $("#ready-count").textContent = known("orders") ? rows.length : "—";
-    $("#ready-list").innerHTML = rows.slice(0, 5).map((x) => { const days = daysSince(x.actualizada || x.creada); return homeRow(x, days <= 0 ? "Listo hoy" : days === 1 ? "Listo desde ayer" : `Esperando hace ${days} días`, `<button type="button" class="button" data-ready-message="${x.id}">Avisar</button>`); }).join("")
-      + (rows.length > 5 ? `<p class="muted">Y ${rows.length - 5} más en Órdenes.</p>` : "") || (known("orders") ? '<p class="muted">No hay equipos esperando al cliente.</p>' : emptyState("orders", ""));
+    $("#ready-count").textContent = known("orders") ? rows.length : "—"; $("#ready-count").classList.toggle("has-some", rows.length > 0);
+    const due = currencySums(rows, (x) => Rules.balance(x));
+    $("#ready-due").hidden = !(due.ars || due.usd); $("#ready-due").innerHTML = `Te queda por cobrar <b>${amountsHidden ? "$ •••••" : due.ars || !due.usd ? formatCashSums(due) : formatUSD(due.usd)}</b>`;
+    $("#ready-list").innerHTML = rows.slice(0, 5).map((x) => { const days = daysSince(x.actualizada || x.creada); return homeRow(x, days <= 0 ? "listo hoy" : days === 1 ? "listo desde ayer" : `listo hace ${days} días`, `<button type="button" class="button ready-send" data-ready-message="${x.id}">${icon("chat")}Avisar</button>`); }).join("")
+      + (rows.length > 5 ? `<p class="muted">Y ${rows.length - 5} más en Órdenes.</p>` : "") || (known("orders") ? '<p class="home-clear"><span aria-hidden="true">✓</span>Ningún equipo esperando que lo retiren.</p>' : emptyState("orders", ""));
   }
   function renderLate(active) {
     const rows = active.filter((x) => x.estado !== "Listo" && daysSince(x.creada) >= 3).sort((a, b) => new Date(a.creada) - new Date(b.creada));
@@ -379,9 +385,9 @@
     if (!$("#home-orders-list")) return;
     renderRestock();
     const active = data.orders.filter(x => x.negocio === "i30" && !["Entregado","No reparable","Cancelado"].includes(x.estado));
-    $("#home-active").textContent = !known("orders") ? "" : active.length === 1 ? "1 equipo en el taller" : `${active.length} equipos en el taller`;
+    $("#home-active").textContent = !known("orders") ? "" : !active.length ? "Ningún equipo en el taller" : active.length === 1 ? "1 equipo en el taller" : `${active.length} equipos en el taller`;
     renderDay(); renderReady(active); renderLate(active);
-    const recent = [...active].filter(order => order.negocio === "i30").sort((a,b) => new Date(b.creada || 0) - new Date(a.creada || 0)).slice(0,8);
+    const recent = [...active].filter(order => order.negocio === "i30").sort((a,b) => new Date(b.creada || 0) - new Date(a.creada || 0)).slice(0,5);
     $("#home-orders-list").innerHTML = recent.map(order => {
       const client = order.clientes?.nombre || order.cliente || order.gremio || "Cliente sin nombre";
       const phone = formatPhone(order.telefono || order.clientes?.telefono || "");
@@ -2036,7 +2042,7 @@
     $("#home-price-search").addEventListener("input", (event) => renderHomePriceSearch(event.target.value));
     $("#home-blue-usd").addEventListener("input", updateBlueConversion);
     $("#home-restock-send").addEventListener("click", sendRestockList);
-    $("#day-hide").addEventListener("click", () => { amountsHidden = !amountsHidden; try { localStorage.setItem("gestion30_hide_amounts", amountsHidden ? "1" : "0"); } catch { /* sin almacenamiento */ } renderDay(); });
+    $("#day-hide").addEventListener("click", () => { amountsHidden = !amountsHidden; try { localStorage.setItem("gestion30_hide_amounts", amountsHidden ? "1" : "0"); } catch { /* sin almacenamiento */ } renderDashboard(); });
     $("#day-bars").addEventListener("click", (event) => { const bar = event.target.closest("[data-day-text]"); if (bar) $("#day-detail").textContent = bar.dataset.dayText; });
     $("#home-backup").addEventListener("click", downloadDataBackup); $("#restore-backup").addEventListener("click", chooseBackupFile);
     $("#home-view-orders").addEventListener("click", () => setView("ordenes"));

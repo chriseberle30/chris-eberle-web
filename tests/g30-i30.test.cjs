@@ -338,3 +338,13 @@ test("Restaurar: reconoce un respaldo y ofrece solo lo que falta", () => {
   unpaid.orders[0].pagos = [{ id: 8, orden_id: 1, importe: 90, creado: made }]; assert.equal(Rules.restorePlan(full(), unpaid).groups.length, 0); assert.ok(Rules.restorePlan(full(), unpaid).skipped > 0);
   const noPart = full(); noPart.orderParts = []; noPart.cash = noPart.cash.filter((x) => x.id !== 10); assert.equal(Rules.restorePlan(full(), noPart).groups.length, 0);
 });
+test("Presupuesto de iPhone: cuentas, validez y mensaje sin datos internos", () => {
+  const now = new Date("2026-12-29T15:00:00-03:00"), input = { cliente: "Ana Prueba", modelo: "iPhone 15", capacidad: "128 GB", condicion: "Usado", costo: "520", precio: "600", moneda: "USD", garantia_dias: "30", horas: "24", notas: "MAYORISTA SECRETO", toma: "on", toma_modelo: "iPhone 12", toma_capacidad: "64 GB", toma_bateria: "82", toma_valor: "180", sena: "50" };
+  const row = Rules.validateQuote(input, 1500, now), format = (value, currency) => `${currency} ${value}`;
+  assert.equal(Rules.quoteDue(row), 420); assert.equal(Rules.quotePesos(row, 420), 630000); assert.equal(row.vence, "2026-12-30T18:00:00.000Z");
+  const text = Rules.quoteText(row, { shop: "i30", format, date: () => "mañana" });
+  assert.match(text, /Diferencia a pagar: USD 420/); assert.match(text, /ARS 630000/); assert.match(text, /se confirma cuando lo revisamos/); assert.doesNotMatch(text, /520|SECRETO|80 /);
+  const plain = Rules.validateQuote({ ...input, toma: "", costo: "", sena: "" }, 0, now); assert.equal(plain.costo, null); assert.equal(plain.toma_valor, 0); assert.equal(plain.toma_modelo, null); assert.match(Rules.quoteText(plain, { shop: "i30", format, date: () => "" }), /Total: USD 600/);
+  assert.throws(() => Rules.validateQuote({ ...input, toma_valor: "700" }, 1500), /valer más/); assert.throws(() => Rules.validateQuote({ ...input, precio: "" }, 1500), /precio/); assert.throws(() => Rules.validateQuote({ ...input, sena: "500" }, 1500), /seña/); assert.throws(() => Rules.validateQuote({ ...input, toma_modelo: "" }, 1500), /modelo/);
+  const quote = { ...row, clave: "k" }; assert.equal(Rules.quoteState(quote, [], now), "Vigente"); assert.equal(Rules.quoteState(quote, [], new Date("2026-12-31T00:00:00Z")), "Vencido"); assert.equal(Rules.quoteState(quote, [{ vendido: "x", clave_venta: "k" }], now), "Vendido"); assert.equal(Rules.quoteState(quote, [{ vendido: null, clave_venta: null }], now), "Vigente");
+});

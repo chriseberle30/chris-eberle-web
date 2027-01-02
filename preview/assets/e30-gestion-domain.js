@@ -289,6 +289,36 @@
   function phoneListText(phones, format) {
     return phones.map((x) => [`📱 *${phoneName(x)}*`, [x.condicion, x.bateria ? `batería ${x.bateria}%` : ""].filter(Boolean).join(" · "), clean(x.detalles), `Precio: *${format(x.precio, x.precio_moneda)}*`].filter(Boolean).join("\n")).join("\n\n──────────\n\n");
   }
+  // ---- Presupuestos de iPhones ----
+  const quoteDue = (x) => Math.round(((Number(x.precio) || 0) - (Number(x.toma_valor) || 0)) * 100) / 100;
+  const quoteTaken = (x) => ({ modelo: x.toma_modelo, capacidad: x.toma_capacidad, color: x.toma_color });
+  function validateQuote(input, rate, now = new Date()) {
+    const row = validatePhone({ ...input, costo: clean(input.costo) || 0, precio: clean(input.precio) || 0, precio_moneda: input.moneda }), text = (value) => clean(value) || null, number = (value) => value === "" ? null : Number(value);
+    if (!(row.precio > 0)) throw new Error("Ingresá el precio para el cliente.");
+    const taken = input.toma ? validatePhone({ modelo: clean(input.toma_modelo) || " ", capacidad: input.toma_capacidad, color: input.toma_color, bateria: input.toma_bateria, detalles: input.toma_detalles, costo: clean(input.toma_valor) || 0, precio: 0 }) : null;
+    if (taken && !(taken.costo > 0)) throw new Error("Ingresá en cuánto tomás el equipo.");
+    if (taken && taken.costo > row.precio) throw new Error("El equipo que tomás no puede valer más que el que vendés.");
+    const sena = clean(input.sena) === "" ? null : Number(input.sena), due = row.precio - (taken?.costo || 0);
+    if (sena !== null && !(sena >= 0)) throw new Error("Revisá la seña."); if (sena > due) throw new Error("La seña no puede superar la diferencia a pagar.");
+    return { cliente: text(input.cliente), telefono: text(input.telefono), modelo: row.modelo, capacidad: text(row.capacidad), color: text(row.color), condicion: row.condicion, bateria: number(row.bateria), detalles: text(row.detalles), notas: text(row.notas),
+      costo: clean(input.costo) === "" ? null : row.costo, precio: row.precio, moneda: row.precio_moneda, cotizacion: Number(rate) > 0 ? Number(rate) : null, garantia_dias: input.garantia_dias === "Sin garantía" ? 0 : Number(input.garantia_dias) || 0, sena: sena || null,
+      toma_modelo: text(taken?.modelo), toma_capacidad: text(taken?.capacidad), toma_color: text(taken?.color), toma_bateria: number(taken?.bateria || ""), toma_detalles: text(taken?.detalles), toma_valor: taken?.costo || 0,
+      vence: new Date(now.getTime() + (Number(input.horas) || 24) * 36e5).toISOString() };
+  }
+  // La venta guarda la clave del presupuesto: si se anula, el presupuesto vuelve a quedar abierto.
+  function quoteState(x, phones, now = new Date()) { return (phones || []).some((y) => y.vendido && y.clave_venta && y.clave_venta === x.clave) ? "Vendido" : new Date(x.vence) < now ? "Vencido" : "Vigente"; }
+  const quotePesos = (x, value) => x.moneda === "USD" && Number(x.cotizacion) > 0 ? Math.round(value * Number(x.cotizacion)) : null;
+  const QUOTE_TERMS = "Sujeto a disponibilidad.", QUOTE_TAKEN_TERMS = "El valor de tu equipo se confirma cuando lo revisamos.";
+  // Mensaje para el cliente: nunca incluye costo, ganancia ni notas internas.
+  function quoteText(x, { shop, format, date }) {
+    const name = clean(x.cliente).split(/\s+/)[0], due = quoteDue(x), taken = Number(x.toma_valor) > 0, pesos = quotePesos(x, due), money = (value) => format(value, x.moneda);
+    const specs = (battery, detail) => [battery ? `batería ${battery}%` : "", clean(detail)].filter(Boolean).join(" · ");
+    return [`*Presupuesto · ${shop}*`, name ? `Hola ${name}, te paso el detalle:` : "",
+      [`📱 *${phoneName(x)}*`, [x.condicion, specs(x.bateria, x.detalles)].filter(Boolean).join(" · "), Number(x.garantia_dias) ? `Garantía: ${Number(x.garantia_dias)} días` : "", `Precio: *${money(x.precio)}*`].filter(Boolean).join("\n"),
+      taken ? [`🔄 Tu *${phoneName(quoteTaken(x))}*`, specs(x.toma_bateria, x.toma_detalles), `Te lo tomamos en: *${money(x.toma_valor)}*`].filter(Boolean).join("\n") : "",
+      [`💵 *${taken ? "Diferencia a pagar" : "Total"}: ${money(due)}*`, pesos ? `En pesos, hoy: ${format(pesos, "ARS")} (dólar a ${format(x.cotizacion, "ARS")}). Se ajusta al dólar del día en que pagues.` : ""].filter(Boolean).join("\n"),
+      Number(x.sena) > 0 ? `🔒 Lo reservás con una seña de ${money(x.sena)}.` : "", `⏳ Válido hasta el *${date(x.vence)}*. ${QUOTE_TERMS}${taken ? ` ${QUOTE_TAKEN_TERMS}` : ""}`].filter(Boolean).join("\n\n");
+  }
   // ---- Restaurar un respaldo ----
   // Solo se agrega lo que falta. Cada elemento arrastra lo suyo: una orden vuelve con sus pagos, repuestos, historial y Caja.
   const RESTORE_CHILDREN = { ordenes: [["pagos", "orden_id"], ["caja_movimientos", "orden_id"], ["orden_repuestos", "orden_id"], ["orden_historial", "orden_id"], ["reclamos_garantia", "orden_id"]], pagos: [["caja_movimientos", "pago_id"]], ventas: [["venta_items", "venta_id"], ["caja_movimientos", "venta_id"]], equipos: [["equipo_pagos", "equipo_id"], ["caja_movimientos", "equipo_id"], ["equipos", "recibido_en"]], stock_items: [["stock_movimientos", "item_id"]] };
@@ -343,6 +373,6 @@
     return { rows, links };
   }
   function searchText(row) { return [row.id, row.nombre, row.cliente, row.telefono, row.modelo, row.falla, row.gremio].filter(Boolean).join(" ").toLocaleLowerCase("es-AR"); }
-  return { BRANCHES, ORDER_STATES, PAYMENT_METHODS, validateClient, validateOrder, validatePayment, paid, balance, isVoid, mergeSettings, isUncertain, findSavedPayment, MESSAGE_VARIABLES, DEFAULT_MESSAGES, unknownVariables, fillMessage, JOB_TYPES, jobTypes, warrantyFor, sumMoney, toPesos, orderProfit, isPartPurchase, fixedCostOf, fixedCostsBetween, financeReport, periodRange, profitResult, groupProfit, debtors, deliveredAt, searchAll, warrantyEnd, customerSummary, guildAccounts, splitPayment, pesosToUsd, phoneColors, phoneStorage, phoneName, phoneSale, validatePhone, phonePayment, searchPhones, phoneListText, readBackup, restorePlan, restorePayload, searchText, normalizedPhone };
+  return { BRANCHES, ORDER_STATES, PAYMENT_METHODS, validateClient, validateOrder, validatePayment, paid, balance, isVoid, mergeSettings, isUncertain, findSavedPayment, MESSAGE_VARIABLES, DEFAULT_MESSAGES, unknownVariables, fillMessage, JOB_TYPES, jobTypes, warrantyFor, sumMoney, toPesos, orderProfit, isPartPurchase, fixedCostOf, fixedCostsBetween, financeReport, periodRange, profitResult, groupProfit, debtors, deliveredAt, searchAll, warrantyEnd, customerSummary, guildAccounts, splitPayment, pesosToUsd, phoneColors, phoneStorage, phoneName, phoneSale, validatePhone, phonePayment, searchPhones, phoneListText, quoteDue, quoteTaken, quotePesos, quoteText, quoteState, validateQuote, QUOTE_TERMS, QUOTE_TAKEN_TERMS, readBackup, restorePlan, restorePayload, searchText, normalizedPhone };
 });
 

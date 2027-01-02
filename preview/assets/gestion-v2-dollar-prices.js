@@ -20,7 +20,7 @@
   const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]);
   const date = (value) => value ? new Date(value).toLocaleString("es-AR", { dateStyle: "short", timeStyle: "short", hour12: false }) : "—";
   const stateClass = (state) => ({ "Listo":"ready", "En reparación":"repair", "Esperando repuesto":"waiting", "Pendiente":"delayed", "Recibido":"received", "Entregado":"closed", "No reparable":"unrepairable", "Cancelado":"closed" }[state] || "");
-  const data = { clients: [], orders: [], prices: [], trash: [], cash: [], stockItems: [], sales: [], claims: [], phones: [], phonesOn: false, view: "inicio", ready: new Set(), failed: new Set(), busy: false, queryTimer: null, settings: {} };
+  const data = { clients: [], orders: [], prices: [], trash: [], cash: [], stockItems: [], sales: [], claims: [], phones: [], phonesOn: false, quotes: [], quotesOn: false, view: "inicio", ready: new Set(), failed: new Set(), busy: false, queryTimer: null, settings: {} };
 
   function notice(message, error = false) {
     const box = $("#notice"), modal = $("#modal");
@@ -107,7 +107,7 @@
     renderOrders(); renderStats();
   }
   // Distingue "no hay nada" de "todavía no llegó" y de "falló": nunca muestra un cero que no es real.
-  const TABLE_NAMES = { orders: "las órdenes", clients: "los clientes", prices: "los precios", trash: "la papelera", cash: "la caja", stockItems: "el stock", sales: "las ventas", claims: "las garantías", phones: "los iPhones" };
+  const TABLE_NAMES = { orders: "las órdenes", clients: "los clientes", prices: "los precios", trash: "la papelera", cash: "la caja", stockItems: "el stock", sales: "las ventas", claims: "las garantías", phones: "los iPhones", quotes: "los presupuestos" };
   const known = (...keys) => keys.every((key) => data.ready.has(key));
   function emptyState(keys, text) {
     const pending = [].concat(keys).filter((key) => !data.ready.has(key));
@@ -127,7 +127,7 @@
         cash: fromTable(fetchPages(() => sb.from("caja_movimientos").select("*").eq("sucursal","i30").order("creado",{ascending:false}).order("id",{ascending:false}))),
         stockItems: fromTable(fetchPages(() => sb.from("stock_items").select("*").order("nombre").order("id"))),
         sales: fromTable(fetchPages(() => sb.from("ventas").select("*,venta_items(*)").eq("sucursal","i30").order("creado",{ascending:false}).order("id",{ascending:false}))),
-        phones: loadPhones(),
+        phones: loadPhones(), quotes: loadQuotes(),
         claims: fromTable(fetchPages(() => sb.from("reclamos_garantia").select("*,ordenes(id,modelo,cliente,gremio,negocio,garantia_dias)").order("creado",{ascending:false}).order("id",{ascending:false}))),
       };
       // Cada listado se carga por separado: si uno falla, los demás siguen andando.
@@ -237,16 +237,16 @@
   async function readAllData() {
     const missing = [];
     const extra = (name, job) => job.catch(() => { missing.push(name); return null; });
-    const [allOrders, clients, prices, cash, stockItems, sales, claims, orderParts, orderHistory, stockMoves, settings, phones, phonePayments] = await Promise.all([
+    const [allOrders, clients, prices, cash, stockItems, sales, claims, orderParts, orderHistory, stockMoves, settings, phones, phonePayments, quotes] = await Promise.all([
       fetchAllRows("ordenes", "*,pagos(*)"), fetchAllRows("clientes"), fetchAllRows("precios"),
       fetchAllRows("caja_movimientos"), fetchAllRows("stock_items"), fetchAllRows("ventas", "*,venta_items(*)"), fetchAllRows("reclamos_garantia"), fetchAllRows("orden_repuestos"),
       extra("historial de órdenes", fetchAllRows("orden_historial")), extra("movimientos de stock", fetchAllRows("stock_movimientos")),
       extra("configuración", (async () => { const { data: row, error } = await sb.from("business_settings").select("settings").maybeSingle(); if (error) throw error; return row?.settings || null; })()),
-      data.phonesOn ? fetchAllRows("equipos") : [], data.phonesOn ? fetchAllRows("equipo_pagos") : [],
+      data.phonesOn ? fetchAllRows("equipos") : [], data.phonesOn ? fetchAllRows("equipo_pagos") : [], data.quotesOn ? fetchAllRows("presupuestos") : [],
     ]);
     return { missing, data: {
       clients, orders: allOrders.filter((order) => !order.borrada), prices, trash: allOrders.filter((order) => order.borrada),
-      cash, stockItems, sales, claims, orderParts, orderHistory, stockMoves, settings, phones, phonePayments
+      cash, stockItems, sales, claims, orderParts, orderHistory, stockMoves, settings, phones, phonePayments, quotes
     } };
   }
   async function createDataBackup() {
@@ -546,7 +546,7 @@
     $("#modal-form").dataset.action = "save-client"; $("#modal-form").dataset.id = client?.id || "";
   }
   function getE30Settings(){try{return JSON.parse(localStorage.getItem("gestion30_settings")||localStorage.getItem("e30_settings")||"{}")}catch(e){return {}}}
-  const SETTING_FIELDS = { "cfg-i30-name": "i30Name", "cfg-i30-address": "i30Address", "cfg-i30-phone": "i30Phone", "cfg-i30-social": "i30Social", "cfg-i30-hours": "i30Hours", "cfg-i30-review": "i30Review", "cfg-warranty-days": "warrantyDays", "cfg-warranty-terms": "warrantyTerms", "cfg-currency-mode": "currencyMode", "cfg-rate-source": "rateSource", "cfg-manual-rate": "manualRate", "cfg-message-ready": "messageReady", "cfg-message-delivery": "messageDelivery", ...Object.fromEntries(Rules.JOB_TYPES.map((x) => [`cfg-warranty-${x.key}`, `warranty_${x.key}`])) };
+  const SETTING_FIELDS = { "cfg-i30-name": "i30Name", "cfg-i30-address": "i30Address", "cfg-i30-phone": "i30Phone", "cfg-i30-social": "i30Social", "cfg-i30-hours": "i30Hours", "cfg-i30-review": "i30Review", "cfg-warranty-days": "warrantyDays", "cfg-warranty-terms": "warrantyTerms", "cfg-currency-mode": "currencyMode", "cfg-rate-source": "rateSource", "cfg-manual-rate": "manualRate", "cfg-phone-margin": "phoneMargin", "cfg-message-ready": "messageReady", "cfg-message-delivery": "messageDelivery", ...Object.fromEntries(Rules.JOB_TYPES.map((x) => [`cfg-warranty-${x.key}`, `warranty_${x.key}`])) };
   const SETTING_DEFAULTS = { rateSource: "blue", currencyMode: "USD", messageReady: Rules.DEFAULT_MESSAGES.listo, messageDelivery: Rules.DEFAULT_MESSAGES.entrega };
   function applySettingsToForm() {
     Object.entries(SETTING_FIELDS).forEach(([id, key]) => { const field = $("#" + id); field.value = data.settings[key] || data.settings[key] === 0 ? data.settings[key] : SETTING_DEFAULTS[key] ?? (data.settings[key] === "" ? "" : field.defaultValue ?? ""); });
@@ -893,18 +893,27 @@
     if (error) throw error;
     data.phonesOn = true; return rows;
   }
+  // Los presupuestos necesitan la migración 20270104. Sin ella, no aparecen.
+  async function loadQuotes() {
+    const { data: rows, error } = await fetchPages(() => sb.from("presupuestos").select("*").is("borrado", null).order("creado", { ascending: false }).order("id", { ascending: false }));
+    if (error && ["PGRST205", "42P01"].includes(error.code)) { data.quotesOn = false; return []; }
+    if (error) throw error;
+    data.quotesOn = true; return rows;
+  }
   const phoneTags = (x) => [x.condicion, x.bateria ? `Batería ${x.bateria}%` : "", x.origen === "Parte de pago" ? "Parte de pago" : ""].filter(Boolean).join(" · ");
   function renderPhones() {
     $$("[data-view=iphones],#sell-phone").forEach((x) => { x.hidden = !data.phonesOn; }); if (!data.phonesOn) return;
-    const available = data.phones.filter((x) => !x.vendido), sold = data.phones.filter((x) => x.vendido).sort((a, b) => new Date(b.vendido) - new Date(a.vendido)), showSold = data.phoneTab === "vendidos";
+    const available = data.phones.filter((x) => !x.vendido), sold = data.phones.filter((x) => x.vendido).sort((a, b) => new Date(b.vendido) - new Date(a.vendido)), showSold = data.phoneTab === "vendidos", showQuotes = data.quotesOn && data.phoneTab === "presupuestos";
     $("#phones-count").textContent = available.length; const invested = currencySums(available.map((x) => ({ ...x, moneda: x.costo_moneda })), (x) => x.costo); $("#phones-value").textContent = invested.ars ? formatCashSums(invested) : formatUSD(invested.usd);
     $("#phones-sold").textContent = sold.filter((x) => new Date(x.vendido) >= monthStart()).length;
-    $$("[data-phone-tab]").forEach((x) => { const on = (x.dataset.phoneTab === "vendidos") === showSold; x.classList.toggle("active", on); x.setAttribute("aria-pressed", String(on)); });
-    $("#phones-copy").hidden = showSold || !available.some((x) => Number(x.precio) > 0);
+    $$("[data-phone-tab]").forEach((x) => { const on = x.dataset.phoneTab === (showQuotes ? "presupuestos" : showSold ? "vendidos" : "disponibles"); x.classList.toggle("active", on); x.setAttribute("aria-pressed", String(on)); });
+    $$("[data-phone-tab=presupuestos],#quote-add").forEach((x) => { x.hidden = !data.quotesOn; }); $("#quote-add").classList.toggle("primary", showQuotes); $("#phone-add").classList.toggle("primary", !showQuotes);
+    $("#phones-copy").hidden = showSold || showQuotes || !available.some((x) => Number(x.precio) > 0);
     const row = (x) => {
       const sale = x.vendido ? Rules.phoneSale(x) : null, due = sale ? Rules.balance(sale) : 0;
       return `<article class="order-row"><button type="button" class="row-main phone-open" data-phone="${x.id}"><b>${esc(Rules.phoneName(x))}</b><small>${sale ? `${esc(x.cliente)} · ${shortDay(x.vendido)}` : esc(phoneTags(x))}</small></button>${due > 0 ? `<span class="state-pill pending">Debe ${orderMoney(due, sale)}</span>` : ""}<b class="money">${sale ? orderMoney(x.venta_precio, x.venta_moneda) : Number(x.precio) > 0 ? orderMoney(x.precio, x.precio_moneda) : "Sin precio"}</b>${sale ? "" : `<button class="button" type="button" data-phone-sell="${x.id}">Vender</button>`}</article>`;
     };
+    if (showQuotes) { $("#phones-list").innerHTML = data.quotes.map(quoteRow).join("") || emptyState("quotes", "Todavía no hiciste ningún presupuesto."); return; }
     $("#phones-list").innerHTML = (showSold ? sold : available).map(row).join("") || emptyState("phones", showSold ? "Todavía no vendiste ningún iPhone." : "No hay iPhones para vender. Cargá el primero.");
   }
   const currencyField = (label, name, selected) => `<div class="field"><label for="f-${name}">${label}</label><select id="f-${name}" name="${name}"><option value="USD" ${selected === "USD" ? "selected" : ""}>Dólares</option><option value="ARS" ${selected === "ARS" ? "selected" : ""}>Pesos</option></select></div>`;
@@ -925,13 +934,13 @@
     box.addEventListener("click", (event) => { const button = event.target.closest("button"); if (!button) return; picked = field.value = same(field.value, button.textContent) ? "" : button.textContent; data.modalDirty = true; mark(); });
     model.addEventListener("input", show); model.addEventListener("change", show); field.addEventListener("input", mark); show();
   }
-  function openPhoneForm(phone = null) {
-    const x = phone || {}, taken = x.origen === "Parte de pago";
-    openModal(phone ? "Editar iPhone" : "Cargar iPhone", "IPHONES", `<div class="form-grid">${formField("Modelo *", "modelo", x.modelo || "")}${formField("Capacidad", "capacidad", x.capacidad || "")}${formField("Color", "color", x.color || "")}${selectField("Estado", "condicion", ["Usado", "Nuevo"], x.condicion || "Usado")}${formField("Batería (%)", "bateria", x.bateria ?? "", "number")}${formField("IMEI", "imei", x.imei || "")}
+  function openPhoneForm(phone = null, quote = null) {
+    const x = phone || (quote ? { ...quote, notas: "", costo_moneda: quote.moneda, precio_moneda: quote.moneda } : {}), taken = x.origen === "Parte de pago";
+    openModal(phone ? "Editar iPhone" : quote ? "Cargar el iPhone que conseguiste" : "Cargar iPhone", quote ? `PRESUPUESTO #${quote.id} · PASO 1 DE 2` : "IPHONES", `${quote ? '<p class="muted">Revisá el costo y completá batería e IMEI. Después pasás a la venta.</p>' : ""}<div class="form-grid">${formField("Modelo *", "modelo", x.modelo || "")}${formField("Capacidad", "capacidad", x.capacidad || "")}${formField("Color", "color", x.color || "")}${selectField("Estado", "condicion", ["Usado", "Nuevo"], x.condicion || "Usado")}${formField("Batería (%)", "bateria", x.bateria ?? "", "number")}${formField("IMEI", "imei", x.imei || "")}
       ${formField(taken ? "Lo tomaste en" : "Te costó *", "costo", x.costo ?? "", "number")}${currencyField("Moneda del costo", "costo_moneda", x.costo_moneda || "USD")}${formField("Precio de venta *", "precio", phone && !Number(x.precio) ? "" : x.precio ?? "", "number")}${currencyField("Moneda del precio", "precio_moneda", x.precio_moneda || "USD")}
       <div class="field span-2"><label for="f-detalles">Detalles que puede ver el cliente</label><textarea id="f-detalles" name="detalles" placeholder="Ej. marca leve en el borde, con caja y cable">${esc(x.detalles || "")}</textarea></div><div class="field span-2"><label for="f-notas">Notas internas</label><textarea id="f-notas" name="notas">${esc(x.notas || "")}</textarea></div>
-      ${phone ? "" : `<label class="check-row span-2"><input type="checkbox" name="en_caja" id="f-en_caja" checked><span><b>Anotar la compra en Caja</b><small>Destildalo si ya lo tenías o si ya anotaste esa salida.</small></span></label>${selectField("¿Cómo lo pagaste?", "medio", Rules.PAYMENT_METHODS, "Efectivo", "span-2")}`}</div>${modelList()}`, actionButtons());
-    const form = $("#modal-form"); form.dataset.action = "save-phone"; form.dataset.id = phone?.id || ""; decimalFields();
+      ${phone ? "" : `<label class="check-row span-2"><input type="checkbox" name="en_caja" id="f-en_caja" checked><span><b>Anotar la compra en Caja</b><small>Destildalo si ya lo tenías o si ya anotaste esa salida.</small></span></label>${selectField("¿Cómo lo pagaste?", "medio", Rules.PAYMENT_METHODS, "Efectivo", "span-2")}`}</div>${modelList()}`, actionButtons("Cancelar", quote ? "Guardar y seguir" : "Guardar"));
+    const form = $("#modal-form"); form._quote = quote; form.dataset.action = "save-phone"; form.dataset.id = phone?.id || ""; decimalFields();
     $("#f-modelo").setAttribute("list", "phone-models"); bindPhoneOptions("f-modelo", "f-capacidad", "Capacidades de fábrica", Rules.phoneStorage); bindPhoneOptions("f-modelo", "f-color", "Colores de fábrica", Rules.phoneColors); $("#f-capacidad").placeholder = "Ej. 128 GB"; $("#f-bateria").inputMode = $("#f-imei").inputMode = "numeric";
     if (taken) { $("#f-costo").readOnly = true; $("#f-costo_moneda").closest(".field").hidden = true; }
     $("#f-en_caja")?.addEventListener("change", (event) => { $("#f-medio").closest(".field").hidden = !event.target.checked; });
@@ -950,27 +959,40 @@
     field.addEventListener("input", () => { typed = field.value !== ""; show(); }); rate.addEventListener("input", show);
     $("#f-cobro_moneda").addEventListener("change", () => { typed = false; show(); }); show(); return () => { typed = false; show(); };
   }
-  function openPhoneSale(id) {
+  function openPhoneSale(id, quote = null) {
     const phone = findPhone(id); if (!phone || phone.vendido) return;
     const last = data.phones.filter((x) => x.vendido && x.garantia_condiciones).sort((a, b) => new Date(b.vendido) - new Date(a.vendido))[0];
-    openModal(`Vender ${Rules.phoneName(phone)}`, "IPHONES", `<input type="hidden" name="cliente_id" id="f-cliente_id"><h3 class="section-title">Cliente</h3><div class="form-grid">${formField("Nombre *", "cliente")}${formField("Teléfono", "telefono", "", "tel")}</div><div id="phone-clients" class="quick-actions" aria-live="polite" hidden></div>
-      <h3 class="section-title">Precio y garantía</h3><div class="form-grid">${formField("Precio final *", "precio", Number(phone.precio) || "", "number")}${currencyField("Moneda", "moneda", phone.precio_moneda)}${warrantyField(30)}<div class="field span-2"><label for="f-garantia_condiciones">Condiciones de la garantía</label><textarea id="f-garantia_condiciones" name="garantia_condiciones">${esc(last?.garantia_condiciones || PHONE_WARRANTY_TERMS)}</textarea></div></div>
+    openModal(`Vender ${Rules.phoneName(phone)}`, quote ? `PRESUPUESTO #${quote.id}` : "IPHONES", `<input type="hidden" name="cliente_id" id="f-cliente_id"><h3 class="section-title">Cliente</h3><div class="form-grid">${formField("Nombre *", "cliente")}${formField("Teléfono", "telefono", "", "tel")}</div><div id="phone-clients" class="quick-actions" aria-live="polite" hidden></div>
+      <h3 class="section-title">Precio y garantía</h3><div class="form-grid">${formField("Precio final *", "precio", Number(phone.precio) || "", "number")}${currencyField("Moneda", "moneda", phone.precio_moneda)}${warrantyField(quote ? quote.garantia_dias : 30)}<div class="field span-2"><label for="f-garantia_condiciones">Condiciones de la garantía</label><textarea id="f-garantia_condiciones" name="garantia_condiciones">${esc(last?.garantia_condiciones || PHONE_WARRANTY_TERMS)}</textarea></div></div>
       <label class="check-row"><input type="checkbox" name="toma" id="f-toma"><span><b>Tomás un equipo en parte de pago</b><small>Entra solo a tu lista, con ese valor como costo.</small></span></label>
       <div id="phone-taken" class="form-grid" hidden>${formField("Modelo *", "toma_modelo")}${formField("Lo tomás en *", "toma_valor", "", "number")}${formField("Capacidad", "toma_capacidad")}${formField("Color", "toma_color")}${formField("Batería (%)", "toma_bateria", "", "number")}${formField("IMEI", "toma_imei")}</div>
       <h3 class="section-title">Cobro</h3><div class="form-grid">${phonePayFields(phone.precio_moneda, getBlueRate())}</div>${modelList()}`, actionButtons("Cancelar", "Registrar venta"));
-    const form = $("#modal-form"); form.dataset.action = "sell-phone"; form.dataset.id = id; decimalFields(); $("#f-toma_modelo").setAttribute("list", "phone-models"); bindPhoneOptions("f-toma_modelo", "f-toma_capacidad", "Capacidades de fábrica", Rules.phoneStorage); bindPhoneOptions("f-toma_modelo", "f-toma_color", "Colores de fábrica", Rules.phoneColors);
+    const form = $("#modal-form"); form._quote = quote; form.dataset.action = "sell-phone"; form.dataset.id = id; decimalFields(); $("#f-toma_modelo").setAttribute("list", "phone-models"); bindPhoneOptions("f-toma_modelo", "f-toma_capacidad", "Capacidades de fábrica", Rules.phoneStorage); bindPhoneOptions("f-toma_modelo", "f-toma_color", "Colores de fábrica", Rules.phoneColors);
     const state = () => ({ currency: $("#f-moneda").value, due: Math.max(0, Math.round((Number($("#f-precio").value) - ($("#f-toma").checked ? Number($("#f-toma_valor").value) : 0)) * 100) / 100) });
     const reset = bindPhonePay(state, () => phone.costo_moneda !== $("#f-moneda").value);
     ["f-precio", "f-toma_valor"].forEach((x) => $(`#${x}`).addEventListener("input", reset));
     $("#f-moneda").addEventListener("change", () => { $("#f-cobro_moneda").value = $("#f-moneda").value; $("label[for=f-toma_valor]").textContent = `Lo tomás en (${phoneColumn($("#f-moneda").value)}) *`; reset(); }); $("label[for=f-toma_valor]").textContent = `Lo tomás en (${phoneColumn(phone.precio_moneda)}) *`;
     $("#f-toma").addEventListener("change", (event) => { $("#phone-taken").hidden = !event.target.checked; reset(); });
+    bindPhoneClient("Cliente ya cargado: la venta queda en su ficha.");
+    // Viene de un presupuesto: llega con el cliente, el precio y el equipo que entrega.
+    if (quote) {
+      const set = (name, value) => { const field = $(`#f-${name}`); field.value = value ?? ""; field.dispatchEvent(new Event("input")); field.dispatchEvent(new Event("change")); };
+      set("moneda", quote.moneda); ["cliente", "telefono", "precio"].forEach((x) => set(x, quote[x])); $("#phone-clients").hidden = true;
+      if (Number(quote.toma_valor)) { $("#f-toma").checked = true; $("#f-toma").dispatchEvent(new Event("change")); ["modelo", "capacidad", "color", "bateria", "valor"].forEach((x) => set(`toma_${x}`, quote[`toma_${x}`])); }
+      const notes = [new Date(quote.vence) < new Date() ? "El presupuesto venció: revisá el precio y la cotización." : "", Number(quote.sena) ? "Si ya te dejó la seña, contala en lo que cobrás. Si la pagó con otro medio, cargá el resto después con Registrar cobro." : ""].filter(Boolean);
+      if (notes.length) $("#phone-hint").insertAdjacentHTML("beforebegin", `<p class="delivery-warning span-2">${notes.join("<br>")}</p>`);
+      data.modalDirty = false;
+    }
+  }
+  // Al escribir el nombre o el teléfono ofrece los clientes ya cargados.
+  function bindPhoneClient(done) {
     const suggest = () => {
       $("#f-cliente_id").value = ""; const name = fold($("#f-cliente").value), tel = $("#f-telefono").value.replace(/\D/g, ""), box = $("#phone-clients");
       const found = name.length < 2 && tel.length < 4 ? [] : data.clients.filter((x) => name.length >= 2 && fold(x.nombre).includes(name) || tel.length >= 4 && String(x.telefono || "").replace(/\D/g, "").includes(tel)).slice(0, 4);
       box.hidden = !found.length; box.innerHTML = found.map((x) => `<button type="button" class="button" data-phone-client="${esc(x.id)}">${esc(x.nombre)}${x.telefono ? ` · ${esc(x.telefono)}` : ""}</button>`).join("");
     };
     ["f-cliente", "f-telefono"].forEach((x) => $(`#${x}`).addEventListener("input", suggest));
-    $("#phone-clients").addEventListener("click", (event) => { const button = event.target.closest("[data-phone-client]"), client = button && data.clients.find((x) => String(x.id) === button.dataset.phoneClient); if (!client) return; $("#f-cliente").value = client.nombre; $("#f-telefono").value = client.telefono || ""; $("#f-cliente_id").value = client.id; $("#phone-clients").innerHTML = '<p class="muted">Cliente ya cargado: la venta queda en su ficha.</p>'; data.modalDirty = true; });
+    $("#phone-clients").addEventListener("click", (event) => { const button = event.target.closest("[data-phone-client]"), client = button && data.clients.find((x) => String(x.id) === button.dataset.phoneClient); if (!client) return; $("#f-cliente").value = client.nombre; $("#f-telefono").value = client.telefono || ""; $("#f-cliente_id").value = client.id; $("#phone-clients").innerHTML = `<p class="muted">${done}</p>`; data.modalDirty = true; });
   }
   function openPhonePayment(id) {
     const phone = findPhone(id); if (!phone?.vendido) return; const sale = Rules.phoneSale(phone), due = Rules.balance(sale);
@@ -990,7 +1012,7 @@
     if (phone.costo_moneda !== values.moneda && !(Number(values.cotizacion) > 0)) throw new Error("Ingresá la cotización que usaste.");
     const due = Math.round((price - value) * 100) / 100, part = pay(values.moneda, due), left = Math.round((due - (part?.importe || 0)) * 100) / 100;
     if (left > 0 && !data.attempt?.uncertain && !window.confirm(`${client.nombre} queda debiendo ${orderMoney(left, values.moneda)}. ¿Registrar la venta igual?`)) return null;
-    return ["e30_equipo_vender", { p_id: id, p_venta: { clave: key(), cliente_id: known, cliente: client.nombre, telefono: client.telefono, precio: price, moneda: values.moneda, cotizacion: Number(values.cotizacion) > 0 ? Number(values.cotizacion) : null, garantia_dias: values.garantia_dias === "Sin garantía" ? 0 : Number(values.garantia_dias), garantia_condiciones: values.garantia_dias === "Sin garantía" ? "" : values.garantia_condiciones.trim() }, p_pago: part, p_tomado: taken }];
+    return ["e30_equipo_vender", { p_id: id, p_venta: { clave: form._quote?.clave || key(), cliente_id: known, cliente: client.nombre, telefono: client.telefono, precio: price, moneda: values.moneda, cotizacion: Number(values.cotizacion) > 0 ? Number(values.cotizacion) : null, garantia_dias: values.garantia_dias === "Sin garantía" ? 0 : Number(values.garantia_dias), garantia_condiciones: values.garantia_dias === "Sin garantía" ? "" : values.garantia_condiciones.trim() }, p_pago: part, p_tomado: taken }];
   }
   // Después de un corte se reenvía exactamente lo mismo, con la misma clave: la base no lo repite.
   async function savePhone(action, form, values) {
@@ -1006,7 +1028,7 @@
     const taken = data.phones.find((y) => String(y.recibido_en) === String(x.id)), profit = sale ? sale.total - sale.costo_total : 0, until = sale ? phoneWarranty(sale) : "";
     openModal(Rules.phoneName(x), sale ? "VENDIDO" : "DISPONIBLE", `<div class="detail-grid">${item("Estado", esc(x.condicion))}${item("Batería", x.bateria ? `${x.bateria}%` : "")}${item("IMEI", esc(x.imei || ""))}${item(x.origen === "Parte de pago" ? "Lo tomaste en" : "Te costó", orderMoney(x.costo, x.costo_moneda))}${sale ? `${item("Cliente", `${esc(x.cliente)}${x.telefono ? `<br>${esc(x.telefono)}` : ""}`)}${item("Vendido", `${orderMoney(x.venta_precio, x.venta_moneda)}<br>${shortDay(x.vendido)}`)}${item("Garantía", until ? `Hasta el ${until}` : "Sin garantía")}${item("Falta pagar", due > 0 ? orderMoney(due, sale) : "Nada")}${item("Ganancia", orderMoney(profit, sale))}` : item("Precio", Number(x.precio) > 0 ? orderMoney(x.precio, x.precio_moneda) : "Sin precio")}</div>
       ${x.detalles ? `<p>${esc(x.detalles)}</p>` : ""}${x.notas ? `<p class="muted">Nota interna: ${esc(x.notas)}</p>` : ""}
-      <div class="quick-actions">${sale ? `${due > 0 ? `<button class="button primary" type="button" data-phone-pay="${x.id}">＋ Registrar cobro</button>` : ""}<button class="button" type="button" data-phone-ticket="${x.id}">Imprimir comprobante</button><button class="button" type="button" data-phone-message="${x.id}">Enviar por WhatsApp</button>${x.cliente_id ? `<button class="button" type="button" data-client="${esc(x.cliente_id)}">Ver cliente</button>` : ""}<button class="button danger" type="button" data-phone-undo="${x.id}">Anular venta</button>` : `<button class="button primary" type="button" data-phone-sell="${x.id}">Vender</button><button class="button" type="button" data-phone-edit="${x.id}">Editar</button>${x.origen === "Compra" ? `<button class="button danger" type="button" data-phone-remove="${x.id}">Quitar</button>` : ""}`}</div>
+      <div class="quick-actions">${sale ? `${due > 0 ? `<button class="button primary" type="button" data-phone-pay="${x.id}">＋ Registrar cobro</button>` : ""}<button class="button" type="button" data-phone-ticket="${x.id}">Imprimir comprobante</button><button class="button" type="button" data-phone-message="${x.id}">Enviar por WhatsApp</button>${x.cliente_id ? `<button class="button" type="button" data-client="${esc(x.cliente_id)}">Ver cliente</button>` : ""}<button class="button danger" type="button" data-phone-undo="${x.id}">Anular venta</button>` : `<button class="button primary" type="button" data-phone-sell="${x.id}">Vender</button>${data.quotesOn ? `<button class="button" type="button" data-quote-phone="${x.id}">Presupuesto</button>` : ""}<button class="button" type="button" data-phone-edit="${x.id}">Editar</button>${x.origen === "Compra" ? `<button class="button danger" type="button" data-phone-remove="${x.id}">Quitar</button>` : ""}`}</div>
       ${sale ? `<h3 class="section-title">Pagos</h3>${Number(x.tomado_valor) ? `<div class="payment-row"><span>Equipo tomado${taken ? ` · ${esc(Rules.phoneName(taken))}` : ""}</span><b>${orderMoney(x.tomado_valor, x.venta_moneda)}</b></div>` : ""}${(x.equipo_pagos || []).map((p) => `<div class="payment-row"><span>${shortDay(p.creado)} · ${esc(p.medio)}${p.cobrado_moneda !== x.venta_moneda ? ` · descontó ${orderMoney(p.importe, x.venta_moneda)} a ${money(p.cotizacion)}` : ""}</span><b>${orderMoney(p.cobrado, p.cobrado_moneda)}</b></div>`).join("") || (Number(x.tomado_valor) ? "" : '<p class="muted">Todavía no pagó nada.</p>')}` : ""}
       <h3 class="section-title">Fotos</h3><div id="phone-photos"><p class="muted">Cargando fotos…</p></div>`, '<button class="button" type="button" data-close>Cerrar</button>');
     $("#modal-form").dataset.action = "dismiss"; showPhonePhotos(x.id);
@@ -1049,6 +1071,86 @@
     openModal("Mensaje de la venta", Rules.phoneName(x).toUpperCase(), `${phone ? "" : '<p class="muted">Esta venta no tiene teléfono: en WhatsApp vas a elegir a quién mandárselo.</p>'}<div class="field"><label for="phone-text">Podés cambiarlo antes de mandarlo</label><textarea id="phone-text" class="delivery-text">${esc(phoneMessage(x))}</textarea></div>`, '<button class="button" type="button" data-close>Ahora no</button><button class="button primary" type="button" id="phone-send">Enviar por WhatsApp</button>');
     $("#phone-send").addEventListener("click", () => { window.open(`https://wa.me/${phone}?text=${encodeURIComponent($("#phone-text").value)}`, "_blank", "noopener"); closeModal(); });
   }
+  // ---- Presupuestos de iPhones ----
+  // No tocan Caja ni Reportes: recién cuentan al convertirlos en venta.
+  const findQuote = (id) => data.quotes.find((x) => String(x.id) === String(id));
+  const quoteProfit = (x) => x.costo == null ? null : Math.round((Number(x.precio) - Number(x.costo)) * 100) / 100;
+  const quoteInfo = (x) => `${esc(x.cliente || "Sin nombre")} · ${Number(x.toma_valor) ? `entrega ${esc(Rules.phoneName(Rules.quoteTaken(x)))}` : "sin equipo a cuenta"}`;
+  function quoteRow(x) {
+    const state = Rules.quoteState(x, data.phones);
+    return `<article class="order-row"><button type="button" class="row-main phone-open" data-quote="${x.id}"><b>${esc(Rules.phoneName(x))}</b><small>${quoteInfo(x)} · ${shortDay(x.creado)}</small></button><span class="state-pill ${{ Vigente: "ready", Vencido: "pending", Vendido: "closed" }[state]}">${state}</span><b class="money">${orderMoney(Rules.quoteDue(x), x)}</b></article>`;
+  }
+  // Sirve para uno nuevo, para editar y para cotizar un equipo de la lista.
+  function openQuoteForm(quote = null, phone = null) {
+    const margin = Number(data.settings.phoneMargin ?? 80) || 0, same = phone && phone.costo_moneda === phone.precio_moneda;
+    const x = quote || (phone ? { ...phone, cliente: "", telefono: "", notas: "", moneda: phone.precio_moneda, costo: same ? phone.costo : null, precio: Number(phone.precio) || "", equipo_id: phone.id } : { moneda: "USD" }), profit = x.costo != null && x.costo !== "" && Number(x.precio) ? quoteProfit(x) : x.moneda === "USD" ? margin : "", taken = Number(x.toma_valor) > 0;
+    openModal(quote ? `Editar presupuesto #${quote.id}` : "Nuevo presupuesto", "IPHONES", `<input type="hidden" id="f-cliente_id"><h3 class="section-title">Cliente</h3><div class="form-grid">${formField("Nombre", "cliente", x.cliente || "")}${formField("Teléfono", "telefono", x.telefono || "", "tel")}</div><div id="phone-clients" class="quick-actions" aria-live="polite" hidden></div>
+      <h3 class="section-title">El iPhone que quiere</h3><div class="form-grid">${formField("Modelo *", "modelo", x.modelo || "")}${formField("Capacidad", "capacidad", x.capacidad || "")}${formField("Color", "color", x.color || "")}${selectField("Estado", "condicion", ["Usado", "Nuevo"], x.condicion || "Usado")}${formField("Batería (%)", "bateria", x.bateria ?? "", "number")}${formField("Detalles que ve el cliente", "detalles", x.detalles || "")}</div>
+      <h3 class="section-title">Precio</h3><div class="form-grid">${formField("Te cuesta (solo lo ves vos)", "costo", x.costo ?? "", "number")}${formField("Le ganás (solo lo ves vos)", "ganancia", profit, "number")}${formField("Precio para el cliente *", "precio", x.precio ?? "", "number")}${currencyField("Moneda", "moneda", x.moneda || "USD")}</div>
+      <label class="check-row"><input type="checkbox" name="toma" id="f-toma" ${taken ? "checked" : ""}><span><b>Deja un equipo en parte de pago</b><small>Anotá lo que te cuenta. El valor se confirma al revisarlo.</small></span></label>
+      <div id="phone-taken" class="form-grid" ${taken ? "" : "hidden"}>${formField("Modelo *", "toma_modelo", x.toma_modelo || "")}${formField("Lo tomás en *", "toma_valor", taken ? x.toma_valor : "", "number")}${formField("Capacidad", "toma_capacidad", x.toma_capacidad || "")}${formField("Color", "toma_color", x.toma_color || "")}${formField("Batería (%)", "toma_bateria", x.toma_bateria ?? "", "number")}${formField("Detalles", "toma_detalles", x.toma_detalles || "")}</div>
+      <div class="account-total"><span>Diferencia a pagar</span><strong id="quote-due">—</strong></div><p class="muted" id="quote-hint" aria-live="polite"></p>
+      <h3 class="section-title">Condiciones</h3><div class="form-grid"><div class="field"><label for="f-horas">Válido por</label><select id="f-horas" name="horas"><option value="24">24 horas</option><option value="48">48 horas</option><option value="72">3 días</option><option value="168">7 días</option></select></div>${warrantyField(x.garantia_dias ?? 30)}${formField("Seña para reservarlo (opcional)", "sena", x.sena ?? "", "number", "span-2")}<div class="field span-2"><label for="f-notas">Notas internas</label><textarea id="f-notas" name="notas" placeholder="Ej. a qué mayorista se lo pedís">${esc(x.notas || "")}</textarea></div></div>${modelList()}`, actionButtons());
+    const form = $("#modal-form"); form.dataset.action = "save-quote"; form.dataset.id = quote?.id || ""; form._phoneId = x.equipo_id || null; decimalFields();
+    ["", "toma_"].forEach((x) => { $(`#f-${x}modelo`).setAttribute("list", "phone-models"); bindPhoneOptions(`f-${x}modelo`, `f-${x}capacidad`, "Capacidades de fábrica", Rules.phoneStorage); bindPhoneOptions(`f-${x}modelo`, `f-${x}color`, "Colores de fábrica", Rules.phoneColors); $(`#f-${x}bateria`).inputMode = "numeric"; });
+    const cost = $("#f-costo"), gain = $("#f-ganancia"), price = $("#f-precio"), currency = $("#f-moneda"), round = (value) => Math.round(value * 100) / 100;
+    const show = () => {
+      const due = round(Number(price.value) - ($("#f-toma").checked ? Number($("#f-toma_valor").value) : 0)), rate = getBlueRate(), other = currency.value === "USD" ? "ARS" : "USD";
+      $("#quote-due").textContent = Number(price.value) > 0 ? orderMoney(due, currency.value) : "—";
+      $("#quote-hint").textContent = due < 0 ? "El equipo que tomás vale más que el que vendés." : Number(price.value) > 0 && rate ? `Son ${orderMoney(other === "ARS" ? Math.round(due * rate) : round(due / rate), other)} con el dólar a ${money(rate)}.` : "";
+    };
+    const fromCost = () => { if (Number(cost.value) > 0) price.value = round(Number(cost.value) + Number(gain.value)); show(); };
+    cost.addEventListener("input", fromCost); gain.addEventListener("input", fromCost); gain.min = "";
+    price.addEventListener("input", () => { if (Number(cost.value) > 0 && price.value !== "") gain.value = round(Number(price.value) - Number(cost.value)); show(); });
+    currency.addEventListener("change", () => { if (!Number(cost.value)) gain.value = currency.value === "USD" ? margin : Math.round(margin * getBlueRate()) || ""; show(); });
+    $("#f-toma_valor").addEventListener("input", show); $("#f-toma").addEventListener("change", (event) => { $("#phone-taken").hidden = !event.target.checked; show(); });
+    bindPhoneClient("Cliente ya cargado."); show();
+  }
+  async function saveQuote(form, values) {
+    const attempt = data.attempt ||= {}, id = Number(form.dataset.id) || null, model = (value) => String(value || "").trim() ? phoneModel(value) : "";
+    const row = Rules.validateQuote({ ...values, modelo: model(values.modelo), toma_modelo: model(values.toma_modelo) }, getBlueRate());
+    // La misma clave en cada reintento: después de un corte no se repite.
+    const request = id ? sb.from("presupuestos").update(row).eq("id", id) : sb.from("presupuestos").upsert({ ...row, equipo_id: form._phoneId, clave: attempt.key ||= crypto.randomUUID() }, { onConflict: "clave" });
+    const { data: saved, error } = await request.select("id").single(); if (error) throw error;
+    notice("Presupuesto guardado."); return saved.id;
+  }
+  function openQuote(id) {
+    const x = findQuote(id); if (!x) return; const state = Rules.quoteState(x, data.phones), sold = state === "Vendido" && data.phones.find((y) => y.clave_venta === x.clave), due = Rules.quoteDue(x), pesos = Rules.quotePesos(x, due), profit = quoteProfit(x), item = (label, value) => value ? `<div class="detail-item"><small>${label}</small><b>${value}</b></div>` : "";
+    openModal(Rules.phoneName(x), `PRESUPUESTO #${x.id} · ${state.toUpperCase()}`, `<div class="detail-grid">${item("Cliente", `${esc(x.cliente || "Sin nombre")}${x.telefono ? `<br>${esc(x.telefono)}` : ""}`)}${item("Precio", orderMoney(x.precio, x))}${Number(x.toma_valor) ? item("Entrega", `${esc(Rules.phoneName(Rules.quoteTaken(x)))}<br>${orderMoney(x.toma_valor, x)}`) : ""}${item(Number(x.toma_valor) ? "Diferencia a pagar" : "Total", `${orderMoney(due, x)}${pesos ? `<br>${money(pesos)}` : ""}`)}${Number(x.sena) ? item("Seña para reservarlo", orderMoney(x.sena, x)) : ""}${item("Válido hasta", date(x.vence))}${x.costo != null ? item("Te cuesta", orderMoney(x.costo, x)) + item("Le ganás", orderMoney(profit, x)) : ""}</div>
+      ${[x.toma_bateria ? `batería ${x.toma_bateria}%` : "", x.toma_detalles].some(Boolean) ? `<p>Su equipo: ${esc([x.toma_bateria ? `batería ${x.toma_bateria}%` : "", x.toma_detalles].filter(Boolean).join(" · "))}</p>` : ""}${x.notas ? `<p class="muted">Nota interna: ${esc(x.notas)}</p>` : ""}${state === "Vencido" ? '<p class="delivery-warning">Está vencido. Editalo para actualizar el precio, el dólar y la fecha.</p>' : ""}
+      <div class="quick-actions">${sold ? `<button class="button primary" type="button" data-phone="${sold.id}">Ver la venta</button>` : `<button class="button primary" type="button" data-quote-message="${x.id}">Enviar por WhatsApp</button><button class="button" type="button" data-quote-ticket="${x.id}">Imprimir</button><button class="button" type="button" data-quote-sell="${x.id}">Convertir en venta</button><button class="button" type="button" data-quote-edit="${x.id}">Editar</button>`}<button class="button danger" type="button" data-quote-remove="${x.id}">Borrar</button></div>`, '<button class="button" type="button" data-close>Cerrar</button>');
+    $("#modal-form").dataset.action = "dismiss";
+  }
+  // Si el equipo todavía no está en la lista, primero se carga; si ya está, pasa directo a la venta.
+  function sellQuote(id) {
+    const x = findQuote(id); if (!x) return; const phone = findPhone(x.equipo_id);
+    if (phone && !phone.vendido) openPhoneSale(phone.id, x); else openPhoneForm(null, x);
+  }
+  async function linkQuote(quote, phoneId) {
+    const { error } = await sb.from("presupuestos").update({ equipo_id: Number(phoneId) }).eq("id", quote.id);
+    if (!error) { const row = findQuote(quote.id); if (row) row.equipo_id = Number(phoneId); }
+  }
+  async function removeQuote(id) {
+    if (data.busy || !window.confirm("¿Borrar este presupuesto? Si ya es una venta, la venta no se toca.")) return; data.busy = true;
+    try { const { error } = await sb.from("presupuestos").update({ borrado: new Date().toISOString() }).eq("id", Number(id)); if (error) throw error; closeModal(); await refresh(); notice("Presupuesto borrado."); }
+    catch (error) { notice(Rules.isUncertain(error) ? "Se cortó la conexión. Cerrá, actualizá y revisá si se borró." : error.message, true); } finally { data.busy = false; }
+  }
+  function openQuoteMessage(id) {
+    const x = findQuote(id); if (!x) return; const phone = whatsappPhone(x), text = Rules.quoteText(x, { shop: data.settings.i30Name || "i30", format: orderMoney, date });
+    openModal("Enviar presupuesto", Rules.phoneName(x).toUpperCase(), `${phone ? "" : '<p class="muted">No tiene teléfono: en WhatsApp vas a elegir a quién mandárselo.</p>'}<div class="field"><label for="phone-text">Podés cambiarlo antes de mandarlo</label><textarea id="phone-text" class="delivery-text">${esc(text)}</textarea></div>`, '<button class="button" type="button" data-close>Ahora no</button><button class="button primary" type="button" id="phone-send">Enviar por WhatsApp</button>');
+    $("#phone-send").addEventListener("click", () => { window.open(`https://wa.me/${phone}?text=${encodeURIComponent($("#phone-text").value)}`, "_blank", "noopener"); closeModal(); });
+  }
+  // Papel para el cliente: sin costo, ganancia ni notas internas.
+  async function printQuote(id) {
+    const x = findQuote(id); if (!x) return notice("No se encontró el presupuesto.", true);
+    const s = getE30Settings(), due = Rules.quoteDue(x), pesos = Rules.quotePesos(x, due), taken = Number(x.toma_valor) > 0, line = (label, value, extra = "") => `<div class="ticket-money-row ${extra}"><span>${label}</span><strong>${value}</strong></div>`, section = (label, value) => `<section class="ticket-section"><span class="ticket-label">${label}</span><p class="ticket-value">${value}</p></section><hr class="ticket-rule">`, specs = (battery, detail) => [battery ? `Batería ${battery}%` : "", esc(detail || "")];
+    $("#print-area").innerHTML = `<div class="ticket"><div class="ticket-brand">${esc(s.i30Name || "i30 | iPhone Service")}</div>${ticketHeader(s.i30Address, s.i30Phone, s.i30Social, s.i30Hours)}
+      <div class="ticket-kind">PRESUPUESTO</div><div class="ticket-order">#${x.id}</div><p class="ticket-date">${date(new Date())}</p><hr class="ticket-rule">
+      ${x.cliente ? section("CLIENTE", esc(x.cliente)) : ""}${section("EQUIPO", [esc(Rules.phoneName(x)), esc(x.condicion), ...specs(x.bateria, x.detalles), Number(x.garantia_dias) ? `Garantía ${Number(x.garantia_dias)} días` : ""].filter(Boolean).join("<br>"))}${taken ? section("TU EQUIPO", [esc(Rules.phoneName(Rules.quoteTaken(x))), ...specs(x.toma_bateria, x.toma_detalles)].filter(Boolean).join("<br>")) : ""}
+      <div class="ticket-money">${line("Precio", orderMoney(x.precio, x))}${taken ? line("Tu equipo", `− ${orderMoney(x.toma_valor, x)}`) : ""}${line(taken ? "DIFERENCIA" : "TOTAL", orderMoney(due, x), "ticket-balance")}${pesos ? line(`En pesos, hoy<br>dólar a ${money(x.cotizacion)}`, money(pesos)) : ""}${Number(x.sena) ? line("Seña para reservar", orderMoney(x.sena, x)) : ""}</div>
+      ${section("CONDICIONES", `Válido hasta el ${date(x.vence)}.<br>${Rules.QUOTE_TERMS}${taken ? `<br>${Rules.QUOTE_TAKEN_TERMS}` : ""}${pesos ? "<br>El precio en pesos se ajusta al dólar del día en que pagues." : ""}`)}<p class="ticket-thanks">Gracias por consultarnos.<br>Documento no válido como factura.</p></div>`;
+    await printTicketWithQZ();
+  }
   async function copyPhoneList() {
     const rows = data.phones.filter((x) => !x.vendido && Number(x.precio) > 0), text = Rules.phoneListText(rows, orderMoney);
     try { await navigator.clipboard.writeText(text); notice(`Lista copiada: ${rows.length === 1 ? "1 iPhone" : `${rows.length} iPhones`}. Pegala en WhatsApp.`); }
@@ -1073,8 +1175,8 @@
     const input = $("#global-search"), box = $("#global-results");
     const show = () => {
       if (!input.value.trim()) { box.innerHTML = '<p class="muted">También busca en la papelera.</p>'; return; }
-      const found = Rules.searchAll([...data.orders, ...data.trash], data.clients, input.value), top = found.orders.slice(0, 40), people = found.clients.slice(0, 10), phones = Rules.searchPhones(data.phones, input.value).slice(0, 20);
-      box.innerHTML = `${people.length ? `<h3 class="section-title">Clientes</h3>${people.map((x) => `<button type="button" class="drill-row" data-client="${esc(x.id)}"><span><b>${esc(x.nombre)}</b><small>${esc(x.telefono || "Sin teléfono")}</small></span></button>`).join("")}` : ""}${phones.length ? `<h3 class="section-title">iPhones</h3>${phones.map(phoneRow).join("")}` : ""}${top.length ? `<h3 class="section-title">Órdenes</h3>${top.map((x) => orderRow(x, `${esc(orderPerson(x))} · ${esc(x.borrada ? "En papelera" : x.estado)}${x.borrada ? "" : dueText(x)}<br>${esc(x.falla || "")}`, shortDay(x.creada))).join("")}` : ""}${found.orders.length > top.length ? `<p class="muted">Hay ${found.orders.length - top.length} más. Escribí algo más para achicar la lista.</p>` : ""}`
+      const found = Rules.searchAll([...data.orders, ...data.trash], data.clients, input.value), top = found.orders.slice(0, 40), people = found.clients.slice(0, 10), phones = Rules.searchPhones(data.phones, input.value).slice(0, 20), quotes = Rules.searchPhones(data.quotes, input.value).slice(0, 10);
+      box.innerHTML = `${people.length ? `<h3 class="section-title">Clientes</h3>${people.map((x) => `<button type="button" class="drill-row" data-client="${esc(x.id)}"><span><b>${esc(x.nombre)}</b><small>${esc(x.telefono || "Sin teléfono")}</small></span></button>`).join("")}` : ""}${phones.length ? `<h3 class="section-title">iPhones</h3>${phones.map(phoneRow).join("")}` : ""}${quotes.length ? `<h3 class="section-title">Presupuestos de iPhones</h3>${quotes.map((x) => `<button type="button" class="drill-row" data-quote="${x.id}"><span><b>${esc(Rules.phoneName(x))}</b><small>${quoteInfo(x)} · ${Rules.quoteState(x, data.phones)}</small></span><b class="money">${orderMoney(Rules.quoteDue(x), x)}</b></button>`).join("")}` : ""}${top.length ? `<h3 class="section-title">Órdenes</h3>${top.map((x) => orderRow(x, `${esc(orderPerson(x))} · ${esc(x.borrada ? "En papelera" : x.estado)}${x.borrada ? "" : dueText(x)}<br>${esc(x.falla || "")}`, shortDay(x.creada))).join("")}` : ""}${found.orders.length > top.length ? `<p class="muted">Hay ${found.orders.length - top.length} más. Escribí algo más para achicar la lista.</p>` : ""}`
         || emptyState(["orders", "clients", "trash"], "No encontramos nada con esa búsqueda.");
     };
     ["input", "change"].forEach((name) => input.addEventListener(name, (event) => { event.stopPropagation(); show(); }));
@@ -1263,7 +1365,7 @@
     if (data.attempt?.uncertain && REPEATABLE_ACTIONS.includes(action) && !window.confirm("El intento anterior pudo haberse guardado aunque se cortó la conexión. ¿Ya revisaste que no esté y querés guardarlo de nuevo?")) return;
     data.busy = true;
     const fd = new FormData(form); const values = Object.fromEntries(fd.entries());
-    let createdSaleId = null; let partOrderId = null; let deliveredId = null; let guildKey = null; let phoneId = null;
+    let createdSaleId = null; let partOrderId = null; let deliveredId = null; let guildKey = null; let phoneId = null, quoteId = null;
     try {
       if (action === "save-client") {
         const payload = Rules.validateClient(values);
@@ -1361,7 +1463,11 @@
       }
       if (action === "restore-backup" && !await restoreBackup(form)) return;
       if (["save-phone", "sell-phone", "pay-phone"].includes(action)) { phoneId = await savePhone(action, form, values); if (!phoneId) return; }
+      const quote = ["save-phone", "sell-phone"].includes(action) ? form._quote : null; if (action === "save-quote") quoteId = await saveQuote(form, values);
+      if (quote && action === "save-phone") await linkQuote(quote, phoneId);
       closeModal(); await refresh();
+      if (quoteId) { data.phoneTab = "presupuestos"; renderPhones(); openQuote(quoteId); }
+      if (quote && action === "save-phone" && findPhone(phoneId)) { openPhoneSale(phoneId, quote); phoneId = null; }
       if (phoneId) { openPhone(phoneId); if (action === "sell-phone" && window.confirm("Venta registrada. ¿Imprimir el comprobante?")) printPhoneTicket(phoneId); }
       if (action === "create-order") {
         if (data.lastCreatedOrderId && window.confirm(`La orden #${data.lastCreatedOrderId} se creó correctamente. ¿Querés imprimir el comprobante?`)) {
@@ -1375,7 +1481,7 @@
     } catch (error) {
       if (Rules.isUncertain(error)) {
         (data.attempt ||= {}).uncertain = true;
-        notice(["create-order", "save-payment", "save-phone", "sell-phone", "pay-phone", "restore-backup"].includes(action) ? "Se cortó la conexión y no sabemos si se guardó. Volvé a tocar el botón: primero revisamos para no duplicar." : "Se cortó la conexión y no sabemos si se guardó. Revisalo antes de repetir.", true);
+        notice(["create-order", "save-payment", "save-phone", "sell-phone", "pay-phone", "restore-backup", "save-quote"].includes(action) ? "Se cortó la conexión y no sabemos si se guardó. Volvé a tocar el botón: primero revisamos para no duplicar." : "Se cortó la conexión y no sabemos si se guardó. Revisalo antes de repetir.", true);
       } else notice(error.message || "No se pudo guardar el cambio.", true);
     }
     finally { data.busy = false; }
@@ -1914,7 +2020,7 @@
     $("#sign-out").addEventListener("click", async () => { if (confirmLeaveSettings()) await sb.auth.signOut(); });
     $("#new-order").addEventListener("click", () => openOrderForm());
     $("#home-new-order").addEventListener("click", () => openOrderForm());
-    $("#phone-add").addEventListener("click", () => openPhoneForm()); $("#phones-copy").addEventListener("click", copyPhoneList); $("#sell-phone").addEventListener("click", () => setView("iphones"));
+    $("#phone-add").addEventListener("click", () => openPhoneForm()); $("#quote-add").addEventListener("click", () => openQuoteForm()); $("#phones-copy").addEventListener("click", copyPhoneList); $("#sell-phone").addEventListener("click", () => setView("iphones"));
     $$("[data-phone-tab]").forEach((x) => x.addEventListener("click", () => { data.phoneTab = x.dataset.phoneTab; renderPhones(); }));
     $("#home-price-search").addEventListener("input", (event) => renderHomePriceSearch(event.target.value));
     $("#home-blue-usd").addEventListener("input", updateBlueConversion);
@@ -1982,7 +2088,7 @@
       else if(event.key==="?"||(event.key==="/"&&event.shiftKey)){event.preventDefault();notice("Atajos: / buscar en todo · F2 nueva orden · F4 buscar precios · F8 buscar clientes · F9 movimiento de caja. No funcionan mientras escribís.");}
     });
     document.addEventListener("click", (event) => {
-      const target = event.target.closest("[data-retry],[data-quick-state],[data-more-prices],[data-stock-move],[data-stock-edit],[data-claim-edit],[data-empty-add-price],[data-empty-bulk-price],[data-order],[data-client],[data-edit-client],[data-client-new-order],[data-edit-order],[data-open-order],[data-payment],[data-trash],[data-restore],[data-ticket],[data-edit-price],[data-toggle-price],[data-copy-price],[data-update-state],[data-costs],[data-add-photo],[data-sale-ticket], [data-whatsapp-order],[data-delivery-message],[data-ready-message],[data-add-part],[data-remove-part],[data-guild],[data-guild-pay],[data-remove-photo],[data-phone],[data-phone-sell],[data-phone-edit],[data-phone-remove],[data-phone-pay],[data-phone-undo],[data-phone-ticket],[data-phone-message],[data-phone-photo],[data-phone-photo-remove]");
+      const target = event.target.closest("[data-retry],[data-quick-state],[data-more-prices],[data-stock-move],[data-stock-edit],[data-claim-edit],[data-empty-add-price],[data-empty-bulk-price],[data-order],[data-client],[data-edit-client],[data-client-new-order],[data-edit-order],[data-open-order],[data-payment],[data-trash],[data-restore],[data-ticket],[data-edit-price],[data-toggle-price],[data-copy-price],[data-update-state],[data-costs],[data-add-photo],[data-sale-ticket], [data-whatsapp-order],[data-delivery-message],[data-ready-message],[data-add-part],[data-remove-part],[data-guild],[data-guild-pay],[data-remove-photo],[data-phone],[data-phone-sell],[data-phone-edit],[data-phone-remove],[data-phone-pay],[data-phone-undo],[data-phone-ticket],[data-phone-message],[data-phone-photo],[data-phone-photo-remove],[data-quote],[data-quote-phone],[data-quote-edit],[data-quote-sell],[data-quote-message],[data-quote-ticket],[data-quote-remove]");
       if (!target) return;
       if ("retry" in target.dataset) { data.failed.clear(); refresh(); }
       else if (target.dataset.quickState) openQuickStatePicker(target.dataset.quickState);
@@ -1992,6 +2098,13 @@
       else if (target.dataset.phone) openPhone(target.dataset.phone);
       else if (target.dataset.phoneSell) openPhoneSale(target.dataset.phoneSell);
       else if (target.dataset.phoneEdit) openPhoneForm(findPhone(target.dataset.phoneEdit));
+      else if (target.dataset.quote) openQuote(target.dataset.quote);
+      else if (target.dataset.quotePhone) openQuoteForm(null, findPhone(target.dataset.quotePhone));
+      else if (target.dataset.quoteEdit) openQuoteForm(findQuote(target.dataset.quoteEdit));
+      else if (target.dataset.quoteSell) sellQuote(target.dataset.quoteSell);
+      else if (target.dataset.quoteMessage) openQuoteMessage(target.dataset.quoteMessage);
+      else if (target.dataset.quoteTicket) printQuote(target.dataset.quoteTicket);
+      else if (target.dataset.quoteRemove) removeQuote(target.dataset.quoteRemove);
       else if (target.dataset.phonePay) openPhonePayment(target.dataset.phonePay);
       else if (target.dataset.phoneTicket) printPhoneTicket(target.dataset.phoneTicket);
       else if (target.dataset.phoneMessage) openPhoneMessage(target.dataset.phoneMessage);

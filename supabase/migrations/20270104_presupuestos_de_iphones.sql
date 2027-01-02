@@ -1,4 +1,4 @@
--- NO APLICADA. Se aplica recién con el OK del dueño.
+-- APLICADA en producción el 2027-01-02, con OK del dueño.
 --
 -- Para qué sirve: guardar los presupuestos de iPhones que se le pasan a un cliente, con el equipo que entrega en parte de pago.
 -- Qué agrega: una tabla nueva. No cambia ni borra nada de lo que ya existe.
